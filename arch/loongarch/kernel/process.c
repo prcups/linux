@@ -49,6 +49,7 @@
 #include <asm/pgtable.h>
 #include <asm/processor.h>
 #include <asm/reg.h>
+#include <asm/shadowcore.h>
 #include <asm/switch_to.h>
 #include <asm/unwind.h>
 #include <asm/vdso.h>
@@ -179,6 +180,8 @@ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
 	unsigned long usp = args->stack;
 	u64 clone_flags = args->flags;
 	struct pt_regs *childregs, *regs = current_pt_regs();
+
+	shadowcore_copy_thread(p);
 
 	childksp = (unsigned long)task_stack_page(p) + THREAD_SIZE;
 
