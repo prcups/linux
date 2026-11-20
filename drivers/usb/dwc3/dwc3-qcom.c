@@ -370,8 +370,6 @@ static int dwc3_qcom_suspend(struct dwc3_qcom *qcom, bool wakeup)
 	return 0;
 }
 
-
-
 static void dwc3_qcom_select_utmi_clk(struct dwc3_qcom *qcom);
 
 static int dwc3_qcom_resume(struct dwc3_qcom *qcom, bool wakeup)
@@ -406,7 +404,7 @@ static int dwc3_qcom_resume(struct dwc3_qcom *qcom, bool wakeup)
 		u32 cfg = readl(qcom->qscratch_base + QSCRATCH_GENERAL_CFG);
 
 		if ((cfg & mask) != (PIPE_UTMI_CLK_SEL | PIPE3_PHYSTATUS_SW)) {
-			dev_info(qcom->dev, "restoring UTMI PIPE selection (cfg=%#x)\n", cfg);
+			dev_dbg(qcom->dev, "restoring UTMI PIPE selection (cfg=%#x)\n", cfg);
 			dwc3_qcom_select_utmi_clk(qcom);
 		}
 	}
