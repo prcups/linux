@@ -475,7 +475,7 @@ static const struct regulator_ops rpmh_regulator_vrm_bypass_ops = {
 	.get_bypass		= rpmh_regulator_vrm_get_bypass,
 };
 
-static const struct regulator_ops rpmh_regulator_xob_ops = {
+static const struct regulator_ops rpmh_regulator_enable_only_ops = {
 	.enable			= rpmh_regulator_enable,
 	.disable		= rpmh_regulator_disable,
 	.is_enabled		= rpmh_regulator_is_enabled,
@@ -595,6 +595,10 @@ static int rpmh_regulator_determine_initial_mode(struct rpmh_vreg *vreg)
 	int ret, pmic_mode, mode;
 	int sts;
 
+	/* Enable-only regulators have no mode to discover. */
+	if (!vreg->rdesc.ops->get_mode)
+		return 0;
+
 	ret = rpmh_read(vreg->dev, &cmd);
 	if (ret) {
 		dev_err(vreg->dev, "failed to read ENABLE status ret = %d\n", ret);
@@ -604,9 +608,6 @@ static int rpmh_regulator_determine_initial_mode(struct rpmh_vreg *vreg)
 
 	sts = cmd.data & RPMH_REGULATOR_ENABLE_MASK;
 	if (!sts)
-		return 0;
-
-	if (vreg->hw_data->regulator_type == XOB)
 		return 0;
 
 	ret = rpmh_regulator_vrm_get_pmic_mode(vreg, &pmic_mode);
@@ -890,7 +891,7 @@ static const struct rpmh_vreg_hw_data pmic4_bob = {
 
 static const struct rpmh_vreg_hw_data pmic4_lvs = {
 	.regulator_type = XOB,
-	.ops = &rpmh_regulator_xob_ops,
+	.ops = &rpmh_regulator_enable_only_ops,
 	/* LVS hardware does not support voltage or mode configuration. */
 };
 
@@ -1588,6 +1589,29 @@ static const struct rpmh_vreg_init_data pm6150l_vreg_data[] = {
 	{}
 };
 
+/* Keep the firmware-programmed voltage while voting for enable. */
+static const struct rpmh_vreg_hw_data pm6450_enable_only = {
+	.regulator_type = VRM,
+	.ops = &rpmh_regulator_enable_only_ops,
+};
+
+static const struct rpmh_vreg_init_data pm6450_vreg_data[] = {
+	RPMH_VREG("ldo5", LDO, 5, &pm6450_enable_only, NULL),
+	RPMH_VREG("ldo7", LDO, 7, &pmic5_nldo, NULL),
+	RPMH_VREG("ldo13", LDO, 13, &pm6450_enable_only, NULL),
+	RPMH_VREG("ldo16", LDO, 16, &pm6450_enable_only, NULL),
+	RPMH_VREG("ldo19", LDO, 19, &pm6450_enable_only, NULL),
+	RPMH_VREG("ldo23", LDO, 23, &pm6450_enable_only, NULL),
+	/*
+	 * UFS VCC is selected at power-on (2.4 V or 2.96 V) according to
+	 * the storage configuration. Preserve that selection and only vote
+	 * enable; the other enable-only entries still need voltage models.
+	 */
+	RPMH_VREG("ldo24", LDO, 24, &pm6450_enable_only, NULL),
+	RPMH_VREG("ldo25", LDO, 25, &pm6450_enable_only, NULL),
+	{},
+};
+
 static const struct rpmh_vreg_init_data pm6350_vreg_data[] = {
 	RPMH_VREG("smps1",  SMPS, 1,  &pmic5_ftsmps510, NULL),
 	RPMH_VREG("smps2",  SMPS, 2,  &pmic5_hfsmps510, NULL),
@@ -2048,6 +2072,10 @@ static const struct of_device_id __maybe_unused rpmh_regulator_match_table[] = {
 	{
 		.compatible = "qcom,pm6350-rpmh-regulators",
 		.data = pm6350_vreg_data,
+	},
+	{
+		.compatible = "qcom,pm6450-rpmh-regulators",
+		.data = pm6450_vreg_data,
 	},
 	{
 		.compatible = "qcom,pmc8180-rpmh-regulators",
