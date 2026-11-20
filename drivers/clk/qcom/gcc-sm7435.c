@@ -3,7 +3,6 @@
  * Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
-#include <linux/clk.h>
 #include <linux/clk-provider.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
@@ -2758,289 +2757,42 @@ static const struct of_device_id gcc_sm7435_match_table[] = {
 };
 MODULE_DEVICE_TABLE(of, gcc_sm7435_match_table);
 
-/*
- * portov diagnostic: the "clocks without the reset controller" bisection
- * mode.  The generic qcom probe always publishes the reset controller as
- * well, so this mode registers the clock hardware by hand and stops there.
- * The mainline tree has no clock consumers for this provider yet, so the
- * missing of_clk provider cannot be observed; what this mode isolates is
- * whether registering the clocks alone is what disturbs USB.
- */
-/*
- * portov diagnostic filter: mode 5 registers only the clocks whose name
- * mentions USB, mode 6 everything except those, anything else everything.
- * Registering the whole set breaks the USB data path while touching no USB
- * register; splitting the set by name is the first step to find out whether
- * it is the USB clocks at all.
- */
-static bool gcc_sm7435_want_clock(const char *name, int mode)
+static int gcc_sm7435_prepare_required_clocks(struct device *dev,
+					     struct regmap *regmap)
 {
-	bool usb = strstr(name, "usb") != NULL;
-
-	switch (mode) {
-	case 5:
-		return usb;
-	case 6:
-	case 21: /* non-USB clocks, without shared-RCG init writes */
-	case 22: /* mode 21 plus an OF clock provider */
-	case 23: /* mode 21 plus delayed provider publication */
-		return !usb;
-	case 7:	/* the PHY side: aux, com_aux, pipe and their sources */
-		return strncmp(name, "gcc_usb3_prim_phy", 17) == 0;
-	case 8:	/* the controller side: master, sleep, mock_utmi */
-		return strncmp(name, "gcc_usb30_prim", 14) == 0;
-	case 9:	/* the AXI and reference-clock branches */
-		return strstr(name, "usb3_prim_axi") ||
-		       strstr(name, "usb3_0_clkref");
-	case 10: /* controller side: the USB3 master branch and its source */
-		return strncmp(name, "gcc_usb30_prim_master_", 22) == 0;
-	case 11: /* controller side: sleep and mock_utmi */
-		return strncmp(name, "gcc_usb30_prim_sleep_", 21) == 0 ||
-		       strncmp(name, "gcc_usb30_prim_mock_utmi", 24) == 0;
-	case 12: /* only the USB3 master branch */
-		return strcmp(name, "gcc_usb30_prim_master_clk") == 0;
-	case 13: /* only the USB3 master source */
-		return strcmp(name, "gcc_usb30_prim_master_clk_src") == 0;
-	default:
-		return true;
-	}
-}
-
-static int gcc_sm7435_register_clocks_only(struct platform_device *pdev,
-					   const struct qcom_cc_desc *desc,
-					   int mode)
-{
-	struct clk_regmap **rclks = desc->clks;
-	size_t num_clks = desc->num_clks;
-	int i, ret;
-
-	for (i = 0; i < num_clks; i++) {
-		if (!rclks[i])
-			continue;
-		if (!gcc_sm7435_want_clock(rclks[i]->hw.init->name, mode))
-			continue;
-		/*
-		 * Mode 20 is the real handoff mode: a clock whose ops->init
-		 * writes hardware at registration (clk_rcg2_shared_init parks
-		 * the RCG on its "safe" parent) must stay untouched, because
-		 * nothing in a handoff boot puts the rate back - the mainline
-		 * DWC3 still uses the fixed boot clocks, so parking the USB3
-		 * master RCG leaves the controller on the wrong clock and the
-		 * data path dies.
-		 */
-		if ((mode == 20 || mode == 21 || mode == 22 || mode == 23) &&
-		    rclks[i]->hw.init->ops->init) {
-			pr_info("portov-usb skipping %s: ops->init writes hardware\n",
-				rclks[i]->hw.init->name);
-			continue;
-		}
-
-		ret = devm_clk_register_regmap(&pdev->dev, rclks[i]);
-		if (ret)
-			return ret;
-	}
-
-	return 0;
-}
-
-/*
- * Publish every clock that completed registration.  This is deliberately
- * separate from qcom_cc_really_probe(): that path also registers resets and
- * GDSCs, and gdsc_init() changes GDSCR state that the bootloader owns during
- * a handoff boot.
- *
- * clk_hw_register() clears hw.init, so hw.core is the reliable marker for a
- * successfully registered clock.  IDs that were not registered remain
- * -ENOENT while the numeric clock-cell ABI stays identical.
- */
-static int gcc_sm7435_register_all_without_init(
-		struct platform_device *pdev, const struct qcom_cc_desc *desc)
-{
-	struct clk_regmap **rclks = desc->clks;
-	size_t num_clks = desc->num_clks;
-	int i, ret;
-
-	for (i = 0; i < num_clks; i++) {
-		const struct clk_init_data *old_init;
-		struct clk_init_data *new_init;
-		struct clk_ops *ops;
-
-		if (!rclks[i])
-			continue;
-
-		old_init = rclks[i]->hw.init;
-		if (old_init->ops->init) {
-			ops = devm_kzalloc(&pdev->dev, sizeof(*ops), GFP_KERNEL);
-			if (!ops)
-				return -ENOMEM;
-			*ops = *old_init->ops;
-			ops->init = NULL;
-
-			new_init = devm_kzalloc(&pdev->dev, sizeof(*new_init),
-						GFP_KERNEL);
-			if (!new_init)
-				return -ENOMEM;
-			*new_init = *old_init;
-			new_init->ops = ops;
-			rclks[i]->hw.init = new_init;
-		}
-
-		ret = devm_clk_register_regmap(&pdev->dev, rclks[i]);
-		if (ret)
-			return ret;
-	}
-
-	return 0;
-}
-
-static int gcc_sm7435_add_provider(struct platform_device *pdev,
-				   const struct qcom_cc_desc *desc, int mode)
-{
-	struct clk_hw_onecell_data *data;
-	struct clk_regmap **rclks = desc->clks;
-	size_t num_clks = desc->num_clks;
-	int i;
-
-	(void)mode;
-	data = devm_kzalloc(&pdev->dev, struct_size(data, hws, num_clks),
-			    GFP_KERNEL);
-	if (!data)
-		return -ENOMEM;
-
-	data->num = num_clks;
-	for (i = 0; i < num_clks; i++)
-		data->hws[i] = ERR_PTR(-ENOENT);
-
-	for (i = 0; i < num_clks; i++) {
-		if (!rclks[i] || !rclks[i]->hw.core)
-			continue;
-
-		data->hws[i] = &rclks[i]->hw;
-	}
-
-	return devm_of_clk_add_hw_provider(&pdev->dev,
-					   of_clk_hw_onecell_get, data);
-}
-
-static int gcc_sm7435_register_clocks_with_provider(
-		struct platform_device *pdev, const struct qcom_cc_desc *desc,
-		int mode)
-{
+	static const u32 keep_enabled[] = {
+		0x36004, /* GCC_CAMERA_AHB_CLK */
+		0x36018, /* GCC_CAMERA_SLEEP_CLK */
+		0x3601c, /* GCC_CAMERA_XO_CLK */
+		0x37004, /* GCC_DISP_AHB_CLK */
+		0x37014, /* GCC_DISP_XO_CLK */
+		0x81004, /* GCC_GPU_CFG_AHB_CLK */
+		0x42004, /* GCC_VIDEO_AHB_CLK */
+		0x42018, /* GCC_VIDEO_XO_CLK */
+	};
 	int ret;
+	unsigned int i;
 
-	ret = gcc_sm7435_register_clocks_only(pdev, desc, mode);
+	ret = regmap_update_bits(regmap, gcc_ufs_phy_ice_core_clk.halt_reg,
+				 CBCR_FORCE_MEM_CORE_ON, CBCR_FORCE_MEM_CORE_ON);
 	if (ret)
-		return ret;
+		return dev_err_probe(dev, ret, "failed to retain UFS ICE memory\n");
 
-	return gcc_sm7435_add_provider(pdev, desc, mode);
-}
-
-static struct platform_device *gcc_sm7435_provider_pdev;
-static struct qcom_cc_desc gcc_sm7435_provider_desc;
-static struct delayed_work gcc_sm7435_provider_work;
-static int gcc_sm7435_provider_mode = 23;
-static int gcc_sm7435_provider_delay_ms = 15000;
-module_param_named(provider_delay_ms, gcc_sm7435_provider_delay_ms, int, 0444);
-MODULE_PARM_DESC(provider_delay_ms,
-		 "Delay before publishing the mode 23 OF clock provider");
-
-static struct clk *gcc_sm7435_provider_lookup(struct device_node *np, int id)
-{
-	struct of_phandle_args clkspec = {
-		.np = np,
-		.args_count = 1,
-		.args = { id },
-	};
-
-	return of_clk_get_from_provider(&clkspec);
-}
-
-static int gcc_sm7435_provider_selftest(struct device_node *np)
-{
-	static const struct {
-		int id;
-		const char *name;
-	} tests[] = {
-		{ GCC_GPLL0, "gcc_gpll0" },
-		{ GCC_USB30_PRIM_MASTER_CLK_SRC,
-		  "gcc_usb30_prim_master_clk_src" },
-	};
-	int failures = 0;
-	int i;
-
-	for (i = 0; i < ARRAY_SIZE(tests); i++) {
-		struct clk *clk;
-		const char *name;
-
-		clk = gcc_sm7435_provider_lookup(np, tests[i].id);
-		if (IS_ERR(clk)) {
-			pr_err("portov-gcc: selftest lookup %s failed: %ld\n",
-			       tests[i].name, PTR_ERR(clk));
-			failures++;
-			continue;
-		}
-
-		name = __clk_get_name(clk);
-		if (strcmp(name, tests[i].name)) {
-			pr_err("portov-gcc: selftest %s resolved as %s\n",
-			       tests[i].name, name);
-			failures++;
-		} else {
-			pr_emerg("portov-gcc: selftest %s resolved\n",
-				 tests[i].name);
-		}
-		clk_put(clk);
+	/* Do not disable already-enabled critical clocks when a later write fails. */
+	for (i = 0; i < ARRAY_SIZE(keep_enabled); i++) {
+		ret = regmap_update_bits(regmap, keep_enabled[i],
+					 CBCR_CLOCK_ENABLE, CBCR_CLOCK_ENABLE);
+		if (ret)
+			return dev_err_probe(dev, ret,
+					     "failed to enable clock at %#x\n",
+					     keep_enabled[i]);
 	}
 
-	return failures;
-}
+	ret = regmap_update_bits(regmap, 0x4201c, BIT(21), BIT(21));
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to configure video AXI clock\n");
 
-static void gcc_sm7435_publish_provider(struct work_struct *work)
-{
-	int failures = 0;
-	int ret;
-
-	pr_emerg("portov-gcc: delayed OF provider registration start\n");
-	ret = gcc_sm7435_add_provider(gcc_sm7435_provider_pdev,
-				      &gcc_sm7435_provider_desc,
-				      gcc_sm7435_provider_mode);
-	pr_emerg("portov-gcc: delayed OF provider registration returned %d\n",
-		 ret);
-	if (!ret)
-		failures = gcc_sm7435_provider_selftest(
-				gcc_sm7435_provider_pdev->dev.of_node);
-	pr_emerg("portov-gcc: provider selftest %s (%d failures)\n",
-		 failures ? "FAIL" : "PASS", failures);
-}
-
-static void gcc_sm7435_cancel_provider_work(void *data)
-{
-	cancel_delayed_work_sync(&gcc_sm7435_provider_work);
-}
-
-static int gcc_sm7435_handoff;
-module_param_named(handoff, gcc_sm7435_handoff, int, 0444);
-MODULE_PARM_DESC(handoff,
-		 "Diagnostic handoff mode; 22 also publishes the OF clock provider");
-
-static int gcc_sm7435_register_reset_controller(
-		struct platform_device *pdev, const struct qcom_cc_desc *desc,
-		struct regmap *regmap)
-{
-	struct qcom_reset_controller *reset;
-
-	reset = devm_kzalloc(&pdev->dev, sizeof(*reset), GFP_KERNEL);
-	if (!reset)
-		return -ENOMEM;
-
-	reset->rcdev.of_node = pdev->dev.of_node;
-	reset->rcdev.ops = &qcom_reset_ops;
-	reset->rcdev.owner = THIS_MODULE;
-	reset->rcdev.nr_resets = desc->num_resets;
-	reset->regmap = regmap;
-	reset->reset_map = desc->resets;
-
-	return devm_reset_controller_register(&pdev->dev, &reset->rcdev);
+	return 0;
 }
 
 static int gcc_sm7435_probe(struct platform_device *pdev)
@@ -3052,188 +2804,14 @@ static int gcc_sm7435_probe(struct platform_device *pdev)
 	if (IS_ERR(regmap))
 		return PTR_ERR(regmap);
 
-	/*
-	 * Handoff mode (gcc_sm7435.handoff=1): register the clock provider and
-	 * let consumers resolve their clocks, but do not change any register.
-	 *
-	 * On a bootloader-handoff boot - fastboot boot of a RAM payload, where
-	 * ABL has already configured the PLLs, the DFS registers and the
-	 * branches the running system uses - the writes below are what kills
-	 * the system: with them the payload wedges and resets during boot
-	 * (isolation runs D2/D3, reproduced on the mainline tree as run B'),
-	 * while a driver that binds but does not initialise is harmless (D1).
-	 * Keeping this controllable is a bring-up measure; once Linux owns the
-	 * clock tree from the start it can go away.
-	 */
-	if (gcc_sm7435_handoff) {
-		/*
-		 * Registering a GDSC is not a read-only operation: gdsc_init()
-		 * rewrites the domain's GDSCR to clear the hardware-trigger and
-		 * software-override bits, and a domain the bootloader keeps on
-		 * through them collapses when it does.  That is what this driver
-		 * did to the USB3 power domain on every handoff boot: the DWC3
-		 * stays readable and binds its gadget, but the controller reports
-		 * "not attached" and the host never sees the phone.  Leave the
-		 * power domains alone in handoff mode as well, so that the probe
-		 * really is register-free.
-		 */
-		struct qcom_cc_desc handoff_desc = gcc_sm7435_desc;
-
-		handoff_desc.gdscs = NULL;
-		handoff_desc.num_gdscs = 0;
-		dev_info(&pdev->dev, "handoff mode %d\n",
-			 gcc_sm7435_handoff);
-
-		switch (gcc_sm7435_handoff) {
-		case 1:
-			/*
-			 * Default handoff mode: register everything except the
-			 * clocks whose ops->init writes hardware at registration.
-			 * clk_rcg2_shared_init() parks shared RCGs on their safe
-			 * parent, and nothing in a handoff boot puts the rate
-			 * back - the mainline DWC3 still uses the fixed boot
-			 * clocks - so the USB3 master RCG must stay untouched.
-			 */
-			return gcc_sm7435_register_clocks_only(pdev,
-							       &handoff_desc, 20);
-		case 2:
-			/* Map the block and register nothing at all. */
-			return 0;
-		case 3:
-			/* Only the reset controller: no clock hardware, no GDSCs. */
-			handoff_desc.clks = NULL;
-			handoff_desc.num_clks = 0;
-			break;
-		case 4:
-			/*
-			 * Clocks without the reset controller.  The generic probe
-			 * always publishes the resets, so this mode stops short of
-			 * it and registers the clocks by hand below.
-			 */
-			return gcc_sm7435_register_clocks_only(pdev,
-							       &handoff_desc,
-							       4);
-		case 5:	/* only the clocks whose name mentions USB */
-		case 6:	/* every clock except those */
-		case 7:	/* USB clocks: the PHY side only */
-		case 8:	/* USB clocks: the controller side only */
-		case 9:	/* USB clocks: AXI and reference-clock branches */
-		case 10:	/* controller side: master and its source */
-		case 11:	/* controller side: sleep and mock_utmi */
-		case 12:	/* only the USB3 master branch */
-		case 13:	/* only the USB3 master source */
-		case 21:	/* handoff: non-USB clocks without init writes */
-		case 22:
-			return gcc_sm7435_register_clocks_with_provider(
-					pdev, &handoff_desc, 22);
-		case 23:
-			if (gcc_sm7435_provider_delay_ms < 0)
-				return -EINVAL;
-			ret = gcc_sm7435_register_clocks_only(pdev,
-							      &handoff_desc, 23);
-			if (ret)
-				return ret;
-			gcc_sm7435_provider_mode = 23;
-			gcc_sm7435_provider_pdev = pdev;
-			gcc_sm7435_provider_desc = handoff_desc;
-			INIT_DELAYED_WORK(&gcc_sm7435_provider_work,
-					  gcc_sm7435_publish_provider);
-			ret = devm_add_action_or_reset(&pdev->dev,
-					gcc_sm7435_cancel_provider_work, NULL);
-			if (ret)
-				return ret;
-			pr_emerg("portov-gcc: delaying OF provider mode %d registration for %d ms\n",
-				 gcc_sm7435_provider_mode,
-				 gcc_sm7435_provider_delay_ms);
-			schedule_delayed_work(&gcc_sm7435_provider_work,
-				msecs_to_jiffies(gcc_sm7435_provider_delay_ms));
-			return 0;
-		case 24:
-			if (gcc_sm7435_provider_delay_ms < 0)
-				return -EINVAL;
-			ret = gcc_sm7435_register_all_without_init(pdev,
-								   &handoff_desc);
-			if (ret)
-				return ret;
-			gcc_sm7435_provider_mode = 24;
-			gcc_sm7435_provider_pdev = pdev;
-			gcc_sm7435_provider_desc = handoff_desc;
-			INIT_DELAYED_WORK(&gcc_sm7435_provider_work,
-					  gcc_sm7435_publish_provider);
-			ret = devm_add_action_or_reset(&pdev->dev,
-					gcc_sm7435_cancel_provider_work, NULL);
-			if (ret)
-				return ret;
-			pr_emerg("portov-gcc: delaying OF provider mode %d registration for %d ms\n",
-				 gcc_sm7435_provider_mode,
-				 gcc_sm7435_provider_delay_ms);
-			schedule_delayed_work(&gcc_sm7435_provider_work,
-				msecs_to_jiffies(gcc_sm7435_provider_delay_ms));
-			return 0;
-		case 25: {
-			struct gdsc_desc gdsc_desc = {};
-			int failures;
-
-			ret = gcc_sm7435_register_all_without_init(pdev,
-								   &handoff_desc);
-			if (ret)
-				return ret;
-
-			pr_emerg("portov-gcc: immediate OF provider registration start\n");
-			ret = gcc_sm7435_add_provider(pdev, &handoff_desc, 25);
-			pr_emerg("portov-gcc: immediate OF provider registration returned %d\n",
-				 ret);
-			if (ret)
-				return ret;
-
-			failures = gcc_sm7435_provider_selftest(pdev->dev.of_node);
-			pr_emerg("portov-gcc: immediate provider selftest %s (%d failures)\n",
-				 failures ? "FAIL" : "PASS", failures);
-
-			ret = gcc_sm7435_register_reset_controller(pdev,
-							     &handoff_desc, regmap);
-			pr_emerg("portov-gcc: reset provider registration returned %d\n",
-				 ret);
-			if (ret)
-				return ret;
-
-			gdsc_desc.dev = &pdev->dev;
-			gdsc_desc.scs = gcc_sm7435_gdscs;
-			gdsc_desc.num = ARRAY_SIZE(gcc_sm7435_gdscs);
-			ret = gdsc_register_handoff(&gdsc_desc, NULL, regmap);
-			pr_emerg("portov-gcc: handoff GDSC provider registration returned %d\n",
-				 ret);
-			return ret;
-		}
-		case 20:	/* handoff: everything except clocks that write at init */
-			return gcc_sm7435_register_clocks_only(pdev,
-							       &handoff_desc,
-							       gcc_sm7435_handoff);
-		default:
-			break;
-		}
-
-		return qcom_cc_really_probe(&pdev->dev, &handoff_desc, regmap);
-	}
-
 	ret = qcom_cc_register_rcg_dfs(regmap, gcc_dfs_clocks,
 				       ARRAY_SIZE(gcc_dfs_clocks));
 	if (ret)
 		return ret;
 
-	qcom_branch_set_force_mem_core(regmap, gcc_ufs_phy_ice_core_clk, true);
-
-	/* Keep some clocks always-on */
-	qcom_branch_set_clk_en(regmap, 0x36004); /* GCC_CAMERA_AHB_CLK */
-	qcom_branch_set_clk_en(regmap, 0x36018); /* GCC_CAMERA_SLEEP_CLK */
-	qcom_branch_set_clk_en(regmap, 0x3601c); /* GCC_CAMERA_XO_CLK */
-	qcom_branch_set_clk_en(regmap, 0x37004); /* GCC_DISP_AHB_CLK */
-	qcom_branch_set_clk_en(regmap, 0x37014); /* GCC_DISP_XO_CLK */
-	qcom_branch_set_clk_en(regmap, 0x81004); /* GCC_GPU_CFG_AHB_CLK */
-	qcom_branch_set_clk_en(regmap, 0x42004); /* GCC_VIDEO_AHB_CLK */
-	qcom_branch_set_clk_en(regmap, 0x42018); /* GCC_VIDEO_XO_CLK */
-
-	regmap_update_bits(regmap, 0x4201c, BIT(21), BIT(21));
+	ret = gcc_sm7435_prepare_required_clocks(&pdev->dev, regmap);
+	if (ret)
+		return ret;
 
 	return qcom_cc_really_probe(&pdev->dev, &gcc_sm7435_desc, regmap);
 }
@@ -3258,5 +2836,5 @@ static void __exit gcc_sm7435_exit(void)
 }
 module_exit(gcc_sm7435_exit);
 
-MODULE_DESCRIPTION("QTI GCC SM4450 Driver");
+MODULE_DESCRIPTION("Qualcomm SM7435 GCC driver");
 MODULE_LICENSE("GPL");

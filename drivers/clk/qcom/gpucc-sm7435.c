@@ -2,7 +2,6 @@
 /*
  * SM7435 port based on Parrot register data from Motorola MMI-W1VT36H.1-51-8.
  * GDSC sequencing uses mainline APIs following the SM4450 GPUCC implementation.
- * Keep the device-tree node disabled until RPMh voltage dependencies are ready.
  *
  * Copyright (c) 2022, 2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
@@ -22,11 +21,6 @@
 #include "common.h"
 #include "gdsc.h"
 #include "reset.h"
-
-/* Release explicitly for the first GPUCC hardware handoff test. */
-static bool hold_probe = true;
-module_param(hold_probe, bool, 0644);
-MODULE_PARM_DESC(hold_probe, "Defer probe until the GPUCC handoff test is released");
 
 enum {
 	P_BI_TCXO,
@@ -668,14 +662,7 @@ MODULE_DEVICE_TABLE(of, gpu_cc_sm7435_match_table);
 
 static int gpu_cc_sm7435_probe(struct platform_device *pdev)
 {
-	int ret;
-
-	if (READ_ONCE(hold_probe))
-		return -EPROBE_DEFER;
-	dev_info(&pdev->dev, "PORTOV_GPUCC: begin MX/CX and PLL handoff\n");
-	ret = qcom_cc_probe(pdev, &gpu_cc_sm7435_desc);
-	dev_info(&pdev->dev, "PORTOV_GPUCC: registration returned %d\n", ret);
-	return ret;
+	return qcom_cc_probe(pdev, &gpu_cc_sm7435_desc);
 }
 
 static struct platform_driver gpu_cc_sm7435_driver = {
