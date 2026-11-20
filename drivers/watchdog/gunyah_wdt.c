@@ -59,34 +59,25 @@ static int gunyah_wdt_call(unsigned long func_id, unsigned long arg1,
 	struct arm_smccc_res res;
 
 	arm_smccc_1_1_smc(func_id, arg1, arg2, &res);
-	return gunyah_error_remap(res.a0);
+	return gunyah_error_remap((s32)res.a0);
+}
+
+static int gunyah_wdt_program_timeout(unsigned int seconds)
+{
+	unsigned int ms = seconds * 1000;
+
+	return gunyah_wdt_call(GUNYAH_WDT_SET_TIME, ms, ms);
 }
 
 static int gunyah_wdt_start(struct watchdog_device *wdd)
 {
-	unsigned int timeout_ms;
-	struct device *dev = wdd->parent;
 	int ret;
 
-	ret = gunyah_wdt_call(GUNYAH_WDT_CONTROL, WDT_CTRL_DISABLE, 0);
-	if (ret && watchdog_active(wdd)) {
-		dev_err(dev, "%s: Failed to stop gunyah wdt %d\n", __func__, ret);
-		return ret;
-	}
-
-	timeout_ms = wdd->timeout * 1000;
-	ret = gunyah_wdt_call(GUNYAH_WDT_SET_TIME, timeout_ms, timeout_ms);
-	if (ret) {
-		dev_err(dev, "%s: Failed to set timeout for gunyah wdt %d\n",
-			__func__, ret);
-		return ret;
-	}
-
-	ret = gunyah_wdt_call(GUNYAH_WDT_CONTROL, WDT_CTRL_ENABLE, 0);
+	ret = gunyah_wdt_program_timeout(wdd->timeout);
 	if (ret)
-		dev_err(dev, "%s: Failed to start gunyah wdt %d\n", __func__, ret);
+		return ret;
 
-	return ret;
+	return gunyah_wdt_call(GUNYAH_WDT_CONTROL, WDT_CTRL_ENABLE, 0);
 }
 
 static int gunyah_wdt_stop(struct watchdog_device *wdd)
@@ -102,11 +93,15 @@ static int gunyah_wdt_ping(struct watchdog_device *wdd)
 static int gunyah_wdt_set_timeout(struct watchdog_device *wdd,
 				  unsigned int timeout_sec)
 {
+	int ret;
+
+	if (watchdog_active(wdd)) {
+		ret = gunyah_wdt_program_timeout(timeout_sec);
+		if (ret)
+			return ret;
+	}
+
 	wdd->timeout = timeout_sec;
-
-	if (watchdog_active(wdd))
-		return gunyah_wdt_start(wdd);
-
 	return 0;
 }
 
@@ -116,7 +111,7 @@ static int gunyah_wdt_get_time_since_last_ping(void)
 
 	arm_smccc_1_1_smc(GUNYAH_WDT_STATUS, 0, 0, &res);
 	if (res.a0)
-		return gunyah_error_remap(res.a0);
+		return gunyah_error_remap((s32)res.a0);
 
 	return res.a2 / 1000;
 }
@@ -169,9 +164,11 @@ static int gunyah_wdt_probe(struct platform_device *pdev)
 {
 	struct watchdog_device *wdd;
 	struct device *dev = &pdev->dev;
+	struct arm_smccc_res status;
 	int ret;
 
-	ret = gunyah_wdt_call(GUNYAH_WDT_STATUS, 0, 0);
+	arm_smccc_1_1_smc(GUNYAH_WDT_STATUS, 0, 0, &status);
+	ret = gunyah_error_remap((s32)status.a0);
 	if (ret == -EOPNOTSUPP)
 		return -ENODEV;
 
@@ -195,7 +192,12 @@ static int gunyah_wdt_probe(struct platform_device *pdev)
 	wdd->min_timeout = 1; /* seconds */
 	wdd->timeout = wdd->max_timeout;
 
-	gunyah_wdt_stop(wdd);
+	/* Bit 0 of STATUS a1 reports whether the virtual watchdog is armed. */
+	if (status.a1 & BIT(0)) {
+		ret = gunyah_wdt_stop(wdd);
+		if (ret)
+			return dev_err_probe(dev, ret, "failed to stop firmware watchdog\n");
+	}
 	platform_set_drvdata(pdev, wdd);
 	watchdog_set_restart_priority(wdd, 0);
 
@@ -214,7 +216,7 @@ static int gunyah_wdt_suspend(struct device *dev)
 	struct watchdog_device *wdd = dev_get_drvdata(dev);
 
 	if (watchdog_active(wdd))
-		gunyah_wdt_stop(wdd);
+		return gunyah_wdt_stop(wdd);
 
 	return 0;
 }
@@ -224,7 +226,7 @@ static int gunyah_wdt_resume(struct device *dev)
 	struct watchdog_device *wdd = dev_get_drvdata(dev);
 
 	if (watchdog_active(wdd))
-		gunyah_wdt_start(wdd);
+		return gunyah_wdt_start(wdd);
 
 	return 0;
 }
