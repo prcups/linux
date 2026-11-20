@@ -52,6 +52,7 @@ properties:
           - qcom,sdx55-ipa
           - qcom,sdx65-ipa
           - qcom,sm6350-ipa
+          - qcom,sm7435-ipa
           - qcom,sm8350-ipa
           - qcom,sm8550-ipa
       - items:
@@ -86,6 +87,7 @@ properties:
     const: core
 
   interrupts:
+    minItems: 3
     items:
       - description: IPA interrupt (hardware IRQ)
       - description: GSI interrupt (hardware IRQ)
@@ -93,6 +95,7 @@ properties:
       - description: Modem setup ready interrupt (smp2p interrupt)
 
   interrupt-names:
+    minItems: 3
     items:
       - const: ipa
       - const: gsi
@@ -199,6 +202,21 @@ required:
   - qcom,smem-states
 
 allOf:
+  - if:
+      anyOf:
+        - required:
+            - modem-init
+        - properties:
+            qcom,gsi-loader:
+              const: modem
+          required:
+            - qcom,gsi-loader
+    then:
+      properties:
+        interrupts:
+          minItems: 4
+        interrupt-names:
+          minItems: 4
   # If qcom,gsi-loader is present, modem-init must not be present
   - if:
       required:
