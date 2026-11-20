@@ -11,6 +11,7 @@
 #include <linux/nvmem-consumer.h>
 #include <linux/of_device.h>
 #include <linux/power_supply.h>
+#include <linux/pm.h>
 #include <linux/property.h>
 #include <linux/soc/qcom/pdr.h>
 #include <linux/soc/qcom/pmic_glink.h>
@@ -30,6 +31,7 @@ enum qcom_battmgr_variant {
 #define BATTMGR_BAT_STATUS		0x1
 
 #define BATTMGR_REQUEST_NOTIFICATION	0x4
+#define BATTMGR_DISABLE_NOTIFICATION	0x5
 
 #define BATTMGR_NOTIFICATION		0x7
 #define NOTIF_BAT_PROPERTY		0x30
@@ -325,6 +327,7 @@ struct qcom_battmgr {
 	struct completion ack;
 
 	bool service_up;
+	bool pm_suspended;
 
 	struct qcom_battmgr_info info;
 	struct qcom_battmgr_status status;
@@ -1270,6 +1273,7 @@ static void qcom_battmgr_sc8280xp_callback(struct qcom_battmgr *battmgr,
 	}
 
 	switch (opcode) {
+	case BATTMGR_DISABLE_NOTIFICATION:
 	case BATTMGR_REQUEST_NOTIFICATION:
 		battmgr->error = 0;
 		break;
@@ -1556,6 +1560,7 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
 			break;
 		}
 		break;
+	case BATTMGR_DISABLE_NOTIFICATION:
 	case BATTMGR_REQUEST_NOTIFICATION:
 	case BATTMGR_CHG_CTRL_LIMIT_EN:
 		battmgr->error = 0;
@@ -1594,7 +1599,13 @@ static void qcom_battmgr_enable_worker(struct work_struct *work)
 	};
 	int ret;
 
+	mutex_lock(&battmgr->lock);
+	if (!battmgr->service_up || battmgr->pm_suspended) {
+		mutex_unlock(&battmgr->lock);
+		return;
+	}
 	ret = qcom_battmgr_request(battmgr, &req, sizeof(req));
+	mutex_unlock(&battmgr->lock);
 	if (ret)
 		dev_err(battmgr->dev, "failed to request power notifications\n");
 }
@@ -1640,6 +1651,7 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
 		return -ENOMEM;
 
 	battmgr->dev = dev;
+	dev_set_drvdata(dev, battmgr);
 
 	psy_cfg.drv_data = battmgr;
 	psy_cfg.fwnode = dev_fwnode(&adev->dev);
@@ -1728,6 +1740,52 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
 	return 0;
 }
 
+static int qcom_battmgr_suspend(struct device *dev)
+{
+	struct qcom_battmgr *battmgr = dev_get_drvdata(dev);
+	struct qcom_battmgr_enable_request req = {
+		.hdr.owner = cpu_to_le32(PMIC_GLINK_OWNER_BATTMGR),
+		.hdr.type = cpu_to_le32(PMIC_GLINK_NOTIFY),
+		.hdr.opcode = cpu_to_le32(BATTMGR_DISABLE_NOTIFICATION),
+	};
+	int ret = 0;
+
+	/* Restrict the new notification policy to the verified firmware family. */
+	if (!device_is_compatible(dev->parent, "qcom,sm7435-pmic-glink"))
+		return 0;
+
+	cancel_work_sync(&battmgr->enable_work);
+	mutex_lock(&battmgr->lock);
+	battmgr->pm_suspended = true;
+	if (battmgr->service_up)
+		ret = qcom_battmgr_request(battmgr, &req, sizeof(req));
+	if (ret)
+		battmgr->pm_suspended = false;
+	mutex_unlock(&battmgr->lock);
+	if (ret)
+		schedule_work(&battmgr->enable_work);
+	return ret;
+}
+
+static int qcom_battmgr_resume(struct device *dev)
+{
+	struct qcom_battmgr *battmgr = dev_get_drvdata(dev);
+
+	if (!device_is_compatible(dev->parent, "qcom,sm7435-pmic-glink"))
+		return 0;
+
+	mutex_lock(&battmgr->lock);
+	battmgr->pm_suspended = false;
+	mutex_unlock(&battmgr->lock);
+	schedule_work(&battmgr->enable_work);
+	power_supply_changed(battmgr->bat_psy);
+	power_supply_changed(battmgr->usb_psy);
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(qcom_battmgr_pm_ops,
+			       qcom_battmgr_suspend, qcom_battmgr_resume);
+
 static const struct auxiliary_device_id qcom_battmgr_id_table[] = {
 	{ .name = "pmic_glink.power-supply", },
 	{},
@@ -1736,6 +1794,7 @@ MODULE_DEVICE_TABLE(auxiliary, qcom_battmgr_id_table);
 
 static struct auxiliary_driver qcom_battmgr_driver = {
 	.name = "pmic_glink_power_supply",
+	.driver.pm = pm_sleep_ptr(&qcom_battmgr_pm_ops),
 	.probe = qcom_battmgr_probe,
 	.id_table = qcom_battmgr_id_table,
 };
