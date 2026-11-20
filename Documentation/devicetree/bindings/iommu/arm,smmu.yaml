@@ -115,6 +115,7 @@ properties:
               - qcom,shikra-smmu-500
               - qcom,sm6115-smmu-500
               - qcom,sm6125-smmu-500
+              - qcom,sm7435-smmu-500
               - qcom,sm8150-smmu-500
               - qcom,sm8250-smmu-500
               - qcom,sm8350-smmu-500
@@ -244,38 +245,65 @@ properties:
     description:
       Stream-match register ID/mask pairs whose firmware-programmed SMR,
       S2CR and context bank must be preserved across Linux initialization.
+      This list is unnecessary with qcom,skip-init, which preserves all valid
+      firmware mappings.
+      Each pair selects all live firmware entries whose complete stream set
+      is contained by that pair, rather than selecting a single register slot.
     items:
       items:
         - description: Stream ID
+          maximum: 65535
         - description: Stream match mask
+          maximum: 65535
 
   qcom,reclaim-smrs:
     $ref: /schemas/types.yaml#/definitions/uint32-matrix
     description:
       Existing firmware stream-match entries that Linux owns and may reuse for
       its own translation domain. The SMR slot is retained, while the firmware
-      context bank remains reserved and is not reprogrammed.
+      context bank remains reserved and is not reprogrammed. A pair must
+      describe the same complete stream set as the firmware entry. Masks must
+      be equal, while ID bits covered by that mask are ignored. Linux retains
+      the firmware entry's original ID and mask register values.
+      With qcom,skip-init, Linux keeps this exact match after the last device
+      releases it and sets its stream policy without changing the firmware's
+      policy for unmatched streams.
     items:
       items:
         - description: Stream ID
+          maximum: 65535
         - description: Stream match mask
+          maximum: 65535
 
   qcom,skip-init:
     type: boolean
     description:
       Preserve the complete firmware SMMU stream table, context banks and
-      global configuration. Linux may allocate only stream IDs and context
-      banks not already owned by firmware.
+      global configuration. Linux may allocate unused streams and context
+      banks, or take ownership of a stream explicitly listed in
+      qcom,reclaim-smrs. Context banks left by firmware remain reserved.
+      This policy requires a stream-matching implementation.
+      Firmware must leave the advertised mappings and reserved context banks
+      stable while Linux takes ownership, and must not modify Linux-owned
+      entries afterwards. Clients must quiesce DMA before their stream is
+      redirected. Mapping revalidation detects observed changes but is not
+      a synchronization protocol with firmware.
 
   qcom,num-smr-override:
     $ref: /schemas/types.yaml#/definitions/uint32
+    minimum: 1
     description:
       Maximum number of stream-matching groups that Linux may access.
+      The effective limit is the smaller of this ceiling and the number
+      reported by hardware; this property cannot increase hardware capacity.
 
   qcom,num-context-banks-override:
     $ref: /schemas/types.yaml#/definitions/uint32
+    minimum: 1
     description:
       Maximum number of SMMU context banks that Linux may access.
+      The effective limit is the smaller of this ceiling and the number
+      reported by hardware; this property cannot increase hardware capacity.
 
   clock-names:
     minItems: 1
@@ -310,6 +338,16 @@ required:
 additionalProperties: false
 
 allOf:
+  - if:
+      required:
+        - qcom,reclaim-smrs
+    then:
+      anyOf:
+        - required:
+            - qcom,skip-init
+        - required:
+            - qcom,handoff-smrs
+
   - if:
       properties:
         compatible:

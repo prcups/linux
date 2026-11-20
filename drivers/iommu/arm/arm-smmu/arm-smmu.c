@@ -1031,7 +1031,7 @@ smr_ok:
 static int arm_smmu_find_sme(struct arm_smmu_device *smmu, u16 id, u16 mask)
 {
 	struct arm_smmu_smr *smrs = smmu->smrs;
-	int i, free_idx = -ENOSPC;
+	int i, match_idx = -1, free_idx = -ENOSPC;
 
 	/* Stream indexing is blissfully easy */
 	if (!smrs)
@@ -1048,7 +1048,13 @@ static int arm_smmu_find_sme(struct arm_smmu_device *smmu, u16 id, u16 mask)
 				free_idx = i;
 			continue;
 		}
-		if (smrs[i].pinned) {
+		/*
+		 * Do not narrow a live firmware match to a subset of its
+		 * streams on the first Linux claim.
+		 */
+		if (smrs[i].pinned ||
+		    ((smrs[i].firmware || smrs[i].preserve_match) &&
+		     (mask != smrs[i].mask || ((id ^ smrs[i].id) & ~mask)))) {
 			if (!((id ^ smrs[i].id) &
 			      ~(smrs[i].mask | mask)))
 				return -EINVAL;
@@ -1056,14 +1062,17 @@ static int arm_smmu_find_sme(struct arm_smmu_device *smmu, u16 id, u16 mask)
 		}
 		/*
 		 * If the new entry is _entirely_ matched by an existing entry,
-		 * then reuse that, with the guarantee that there also cannot
-		 * be any subsequent conflicting entries. In normal use we'd
-		 * expect simply identical entries for this case, but there's
-		 * no harm in accommodating the generalisation.
+		 * then remember it, but finish checking the table. Firmware
+		 * entries have not necessarily been checked for overlaps by
+		 * Linux, so a later entry may still conflict with this match.
 		 */
 		if ((mask & smrs[i].mask) == mask &&
-		    !((id ^ smrs[i].id) & ~smrs[i].mask))
-			return i;
+		    !((id ^ smrs[i].id) & ~smrs[i].mask)) {
+			if (match_idx >= 0)
+				return -EINVAL;
+			match_idx = i;
+			continue;
+		}
 		/*
 		 * If the new entry has any other overlap with an existing one,
 		 * though, then there always exists at least one stream ID
@@ -1073,7 +1082,7 @@ static int arm_smmu_find_sme(struct arm_smmu_device *smmu, u16 id, u16 mask)
 			return -EINVAL;
 	}
 
-	return free_idx;
+	return match_idx >= 0 ? match_idx : free_idx;
 }
 
 static bool arm_smmu_free_sme(struct arm_smmu_device *smmu, int idx)
@@ -1084,10 +1093,39 @@ static bool arm_smmu_free_sme(struct arm_smmu_device *smmu, int idx)
 		return false;
 
 	smmu->s2crs[idx] = s2cr_init_val;
-	if (smmu->smrs && !pinned)
+	if (smmu->smrs && !pinned && !smmu->smrs[idx].preserve_match)
 		smmu->smrs[idx].valid = false;
 
 	return true;
+}
+
+static int arm_smmu_validate_firmware_sme(struct arm_smmu_device *smmu, int idx)
+{
+	struct arm_smmu_smr *entry;
+	u32 smr, s2cr, cfg_mask;
+	u16 id, mask;
+	bool valid;
+
+	if (!smmu->skip_init || !smmu->smrs || !smmu->smrs[idx].firmware)
+		return 0;
+	entry = &smmu->smrs[idx];
+	smr = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_SMR(idx));
+	s2cr = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_S2CR(idx));
+	cfg_mask = ARM_SMMU_S2CR_TYPE | ARM_SMMU_S2CR_PRIVCFG | ARM_SMMU_S2CR_CBNDX;
+	if (smmu->features & ARM_SMMU_FEAT_EXIDS) {
+		valid = s2cr & ARM_SMMU_S2CR_EXIDVALID;
+		cfg_mask |= ARM_SMMU_S2CR_EXIDVALID;
+	} else {
+		valid = smr & ARM_SMMU_SMR_VALID;
+		smr &= ~ARM_SMMU_SMR_VALID;
+	}
+	id = FIELD_GET(ARM_SMMU_SMR_ID, smr);
+	mask = FIELD_GET(ARM_SMMU_SMR_MASK, smr);
+	if (!valid || mask != entry->mask || ((id ^ entry->id) & ~mask) ||
+     ((s2cr ^ entry->firmware_s2cr) & cfg_mask))
+		return dev_err_probe(smmu->dev, -EIO,
+                       "firmware mapping changed before handoff at SMR %d\n", idx);
+	return 0;
 }
 
 static int arm_smmu_master_alloc_smes(struct device *dev)
@@ -1114,7 +1152,11 @@ static int arm_smmu_master_alloc_smes(struct device *dev)
 			goto out_err;
 
 		idx = ret;
-		if (smrs && smmu->s2crs[idx].count == 0) {
+		ret = arm_smmu_validate_firmware_sme(smmu, idx);
+		if (ret)
+			goto out_err;
+		if (smrs && !smrs[idx].firmware && !smrs[idx].preserve_match &&
+		    smmu->s2crs[idx].count == 0) {
 			smrs[idx].id = sid;
 			smrs[idx].mask = mask;
 			smrs[idx].valid = true;
@@ -1123,16 +1165,28 @@ static int arm_smmu_master_alloc_smes(struct device *dev)
 		cfg->smendx[i] = (s16)idx;
 	}
 
-	/* It worked! Now, poke the actual hardware */
-	for_each_cfg_sme(cfg, fwspec, i, idx)
-		arm_smmu_write_sme(smmu, idx);
+	/* Keep live firmware entries until a Linux domain is installed. */
+	for_each_cfg_sme(cfg, fwspec, i, idx) {
+		if (smmu->skip_init && smrs && smrs[idx].firmware)
+			continue;
+		if (smrs)
+			smrs[idx].firmware = false;
+		if (smrs && smrs[idx].preserve_match)
+			arm_smmu_write_s2cr(smmu, idx);
+		else
+			arm_smmu_write_sme(smmu, idx);
+	}
 
 	mutex_unlock(&smmu->stream_map_mutex);
 	return 0;
 
 out_err:
 	while (i--) {
-		arm_smmu_free_sme(smmu, cfg->smendx[i]);
+		idx = cfg->smendx[i];
+		if (smrs && smrs[idx].firmware)
+			smmu->s2crs[idx].count--;
+		else
+			arm_smmu_free_sme(smmu, idx);
 		cfg->smendx[i] = INVALID_SMENDX;
 	}
 	mutex_unlock(&smmu->stream_map_mutex);
@@ -1147,35 +1201,69 @@ static void arm_smmu_master_free_smes(struct arm_smmu_master_cfg *cfg,
 
 	mutex_lock(&smmu->stream_map_mutex);
 	for_each_cfg_sme(cfg, fwspec, i, idx) {
-		if (arm_smmu_free_sme(smmu, idx))
-			arm_smmu_write_sme(smmu, idx);
+		if (smmu->skip_init && smmu->smrs && smmu->smrs[idx].firmware) {
+			if (!--smmu->s2crs[idx].count)
+				smmu->s2crs[idx].group = NULL;
+		} else if (arm_smmu_free_sme(smmu, idx)) {
+			/* Keep reclaimed streams matched: firmware owns the unmatched policy. */
+			if (smmu->smrs && smmu->smrs[idx].preserve_match)
+				arm_smmu_write_s2cr(smmu, idx);
+			else
+				arm_smmu_write_sme(smmu, idx);
+		}
 		cfg->smendx[i] = INVALID_SMENDX;
 	}
 	mutex_unlock(&smmu->stream_map_mutex);
 }
 
-static void arm_smmu_master_install_s2crs(struct arm_smmu_master_cfg *cfg,
+static int arm_smmu_master_validate_handoff(struct arm_smmu_master_cfg *cfg,
+                                         struct iommu_fwspec *fwspec)
+{
+	struct arm_smmu_device *smmu = cfg->smmu;
+	int i, idx, ret = 0;
+
+	mutex_lock(&smmu->stream_map_mutex);
+	for_each_cfg_sme(cfg, fwspec, i, idx) {
+		ret = arm_smmu_validate_firmware_sme(smmu, idx);
+		if (ret)
+			break;
+	}
+	mutex_unlock(&smmu->stream_map_mutex);
+	return ret;
+}
+
+static int arm_smmu_master_install_s2crs(struct arm_smmu_master_cfg *cfg,
 					  enum arm_smmu_s2cr_type type,
 					  u8 cbndx, struct iommu_fwspec *fwspec)
 {
 	struct arm_smmu_device *smmu = cfg->smmu;
 	struct arm_smmu_s2cr *s2cr = smmu->s2crs;
-	int i, idx;
+	int i, idx, ret;
 
+	mutex_lock(&smmu->stream_map_mutex);
 	for_each_cfg_sme(cfg, fwspec, i, idx) {
-		if (type == s2cr[idx].type && cbndx == s2cr[idx].cbndx)
+		ret = arm_smmu_validate_firmware_sme(smmu, idx);
+		if (ret)
+			goto unlock;
+	}
+	for_each_cfg_sme(cfg, fwspec, i, idx) {
+		bool firmware = smmu->skip_init && smmu->smrs &&
+				smmu->smrs[idx].firmware;
+
+		if (!firmware && type == s2cr[idx].type && cbndx == s2cr[idx].cbndx)
 			continue;
 
 		s2cr[idx].type = type;
 		s2cr[idx].privcfg = S2CR_PRIVCFG_DEFAULT;
 		s2cr[idx].cbndx = cbndx;
-		if (of_device_is_compatible(smmu->dev->of_node, "qcom,sm7435-smmu-500") &&
-		    of_device_is_compatible(smmu->dev->of_node, "qcom,adreno-smmu"))
-			dev_info(smmu->dev,
-				 "PORTOV_GPU_SMMU: idx=%d sid=%#x mask=%#x type=%u cb=%u\n",
-				 idx, smmu->smrs[idx].id, smmu->smrs[idx].mask, type, cbndx);
 		arm_smmu_write_s2cr(smmu, idx);
+		if (firmware)
+			smmu->smrs[idx].firmware = false;
 	}
+	ret = 0;
+unlock:
+	mutex_unlock(&smmu->stream_map_mutex);
+	return ret;
 }
 
 static int arm_smmu_attach_dev(struct iommu_domain *domain, struct device *dev,
@@ -1204,6 +1292,10 @@ static int arm_smmu_attach_dev(struct iommu_domain *domain, struct device *dev,
 	if (ret < 0)
 		return ret;
 
+	ret = arm_smmu_master_validate_handoff(cfg, fwspec);
+	if (ret)
+		goto rpm_put;
+
 	/* Ensure that the domain is finalised */
 	ret = arm_smmu_init_domain_context(smmu_domain, smmu, dev);
 	if (ret < 0)
@@ -1219,7 +1311,7 @@ static int arm_smmu_attach_dev(struct iommu_domain *domain, struct device *dev,
 	}
 
 	/* Looks ok, so add the device to the domain */
-	arm_smmu_master_install_s2crs(cfg, S2CR_TYPE_TRANS,
+	ret = arm_smmu_master_install_s2crs(cfg, S2CR_TYPE_TRANS,
 				      smmu_domain->cfg.cbndx, fwspec);
 rpm_put:
 	arm_smmu_rpm_put(smmu);
@@ -1242,9 +1334,9 @@ static int arm_smmu_attach_dev_type(struct device *dev,
 	if (ret < 0)
 		return ret;
 
-	arm_smmu_master_install_s2crs(cfg, type, 0, fwspec);
+	ret = arm_smmu_master_install_s2crs(cfg, type, 0, fwspec);
 	arm_smmu_rpm_put(smmu);
-	return 0;
+	return ret;
 }
 
 static int arm_smmu_attach_dev_identity(struct iommu_domain *domain,
@@ -1671,12 +1763,45 @@ static const struct iommu_ops arm_smmu_ops = {
 	}
 };
 
+static int arm_smmu_count_handoff_pairs(struct device_node *np, const char *name)
+{
+	int count;
+
+	if (!of_property_present(np, name))
+		return 0;
+
+	count = of_property_count_elems_of_size(np, name, 2 * sizeof(u32));
+	return count > 0 ? count : -EINVAL;
+}
+
+static int arm_smmu_validate_handoff_pairs(struct arm_smmu_device *smmu,
+					  const u32 *pairs, int count,
+					  const char *name)
+{
+	u32 id_mask = smmu->streamid_mask;
+	u32 mask_mask = id_mask;
+	int i;
+
+	/* Without EXIDS, bit 31 of SMR is VALID, not a mask bit. */
+	if (!(smmu->features & ARM_SMMU_FEAT_EXIDS))
+		mask_mask &= ~BIT(15);
+
+	for (i = 0; i < count; i++) {
+		if ((pairs[i * 2] & ~id_mask) ||
+		    (pairs[i * 2 + 1] & ~mask_mask))
+			return dev_err_probe(smmu->dev, -EINVAL,
+					     "%s pair %d exceeds stream ID/mask range\n",
+					     name, i);
+	}
+
+	return 0;
+}
+
 static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 {
 	struct device_node *np = smmu->dev->of_node;
 	u32 *handoff = NULL;
 	u32 *reclaim = NULL;
-	bool *used = NULL;
 	int handoff_count;
 	int reclaim_count;
 	int ret = 0;
@@ -1685,18 +1810,30 @@ static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 	unsigned int reserved = 0;
 	int i, j;
 
-	handoff_count = of_property_count_elems_of_size(
-				np, "qcom,handoff-smrs", sizeof(u32) * 2);
+	handoff_count = arm_smmu_count_handoff_pairs(np, "qcom,handoff-smrs");
 	if (handoff_count < 0)
-		handoff_count = 0;
-	if (!smmu->skip_init && !handoff_count)
+		return dev_err_probe(smmu->dev, handoff_count, "invalid qcom,handoff-smrs\n");
+
+	reclaim_count = arm_smmu_count_handoff_pairs(np, "qcom,reclaim-smrs");
+	if (reclaim_count < 0)
+		return dev_err_probe(smmu->dev, reclaim_count, "invalid qcom,reclaim-smrs\n");
+
+	if (!smmu->skip_init && !handoff_count) {
+		if (reclaim_count)
+			return dev_err_probe(smmu->dev, -EINVAL,
+					     "qcom,reclaim-smrs requires a firmware handoff policy\n");
 		return 0;
+	}
+
+	/* This handoff policy describes SMR ID/mask pairs, not indexed S2CRs. */
+	if (!smmu->smrs)
+		return dev_err_probe(smmu->dev, -EINVAL,
+				     "firmware stream handoff requires stream matching\n");
 
 	if (handoff_count) {
 		handoff = kcalloc(handoff_count * 2, sizeof(*handoff),
 				  GFP_KERNEL);
-		used = kcalloc(handoff_count, sizeof(*used), GFP_KERNEL);
-		if (!handoff || !used) {
+		if (!handoff) {
 			ret = -ENOMEM;
 			goto out_free;
 		}
@@ -1705,17 +1842,11 @@ static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 						 handoff, handoff_count * 2);
 		if (ret)
 			goto out_free;
-	}
 
-	reclaim_count = of_property_count_u32_elems(np,
-						    "qcom,reclaim-smrs");
-	if (reclaim_count < 0) {
-		reclaim_count = 0;
-	} else if (reclaim_count % 2) {
-		ret = -EINVAL;
-		goto out_free;
-	} else {
-		reclaim_count /= 2;
+		ret = arm_smmu_validate_handoff_pairs(smmu, handoff, handoff_count,
+						     "qcom,handoff-smrs");
+		if (ret)
+			goto out_free;
 	}
 
 	if (reclaim_count) {
@@ -1728,6 +1859,11 @@ static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 
 		ret = of_property_read_u32_array(np, "qcom,reclaim-smrs",
 						 reclaim, reclaim_count * 2);
+		if (ret)
+			goto out_free;
+
+		ret = arm_smmu_validate_handoff_pairs(smmu, reclaim, reclaim_count,
+						     "qcom,reclaim-smrs");
 		if (ret)
 			goto out_free;
 	}
@@ -1758,12 +1894,10 @@ static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 				u16 handoff_id = handoff[j * 2];
 				u16 handoff_mask = handoff[j * 2 + 1];
 
-				if (used[j] ||
-				    (handoff_mask & mask) != mask ||
+				if ((handoff_mask & mask) != mask ||
 				    ((handoff_id ^ id) & ~handoff_mask))
 					continue;
 
-				used[j] = true;
 				preserve = true;
 				break;
 			}
@@ -1780,7 +1914,8 @@ static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 			smmu->smr_mask_mask |= mask & smmu->streamid_mask;
 
 		for (j = 0; j < reclaim_count; j++) {
-			if (reclaim[j * 2] == id && reclaim[j * 2 + 1] == mask) {
+			if (reclaim[j * 2 + 1] == mask &&
+			    !((reclaim[j * 2] ^ id) & ~mask)) {
 				reclaimable = true;
 				break;
 			}
@@ -1790,6 +1925,9 @@ static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 		smmu->smrs[i].mask = mask;
 		smmu->smrs[i].valid = true;
 		smmu->smrs[i].pinned = !reclaimable;
+		smmu->smrs[i].firmware = true;
+		smmu->smrs[i].firmware_s2cr = s2cr;
+		smmu->smrs[i].preserve_match = smmu->skip_init && reclaimable;
 		smmu->s2crs[i].group = NULL;
 		smmu->s2crs[i].count = 0;
 		if (reclaimable) {
@@ -1842,7 +1980,6 @@ out_free:
 					 smmu->num_context_banks));
 	}
 	kfree(reclaim);
-	kfree(used);
 	kfree(handoff);
 	return ret;
 }
@@ -1937,10 +2074,43 @@ static int arm_smmu_id_size_to_bits(int size)
 	}
 }
 
+/* A malformed access limit must never fall back to the full register range. */
+static int arm_smmu_read_firmware_limit(struct arm_smmu_device *smmu,
+					 const char *name, unsigned int *limit)
+{
+	struct device_node *np = smmu->dev->of_node;
+	u32 value;
+	int ret;
+
+	if (!of_property_present(np, name))
+		return 0;
+
+	ret = of_property_count_u32_elems(np, name);
+	if (ret != 1)
+		return dev_err_probe(smmu->dev, -EINVAL,
+				     "%s must contain exactly one cell\n", name);
+
+	ret = of_property_read_u32(np, name, &value);
+	if (ret)
+		return dev_err_probe(smmu->dev, ret, "failed to read %s\n", name);
+
+	if (!value)
+		return dev_err_probe(smmu->dev, -EINVAL,
+				     "%s must be nonzero\n", name);
+
+	/* The firmware ceiling may exceed the number implemented by hardware. */
+	if (value < *limit) {
+		dev_notice(smmu->dev, "limiting %s from %u to %u\n",
+			   name, *limit, value);
+		*limit = value;
+	}
+
+	return 0;
+}
+
 static int arm_smmu_device_cfg_probe(struct arm_smmu_device *smmu)
 {
 	unsigned int size;
-	u32 override;
 	u32 id;
 	bool cttw_reg, cttw_fw = smmu->features & ARM_SMMU_FEAT_COHERENT_WALK;
 	int i, ret;
@@ -2016,14 +2186,10 @@ static int arm_smmu_device_cfg_probe(struct arm_smmu_device *smmu)
 			return -ENODEV;
 		}
 
-		ret = of_property_read_u32(smmu->dev->of_node,
-					   "qcom,num-smr-override", &override);
-		if (!ret && override && override < size) {
-			dev_notice(smmu->dev,
-				   "\tlimiting SMRs to %u firmware-owned groups\n",
-				   override);
-			size = override;
-		}
+		ret = arm_smmu_read_firmware_limit(smmu, "qcom,num-smr-override",
+						   &size);
+		if (ret)
+			return ret;
 
 		/* Zero-initialised to mark as invalid */
 		smmu->smrs = devm_kcalloc(smmu->dev, size, sizeof(*smmu->smrs),
@@ -2068,15 +2234,11 @@ static int arm_smmu_device_cfg_probe(struct arm_smmu_device *smmu)
 
 	smmu->num_s2_context_banks = FIELD_GET(ARM_SMMU_ID1_NUMS2CB, id);
 	smmu->num_context_banks = FIELD_GET(ARM_SMMU_ID1_NUMCB, id);
-	ret = of_property_read_u32(smmu->dev->of_node,
-				   "qcom,num-context-banks-override",
-				   &override);
-	if (!ret && override && override < smmu->num_context_banks) {
-		dev_notice(smmu->dev,
-			   "\tlimiting context banks to %u firmware-owned entries\n",
-			   override);
-		smmu->num_context_banks = override;
-	}
+	ret = arm_smmu_read_firmware_limit(smmu,
+					   "qcom,num-context-banks-override",
+					   &smmu->num_context_banks);
+	if (ret)
+		return ret;
 	if (smmu->num_s2_context_banks > smmu->num_context_banks) {
 		dev_err(smmu->dev, "impossible number of S2 context banks!\n");
 		return -ENODEV;
@@ -2484,14 +2646,26 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 static void arm_smmu_device_shutdown(struct platform_device *pdev)
 {
 	struct arm_smmu_device *smmu = platform_get_drvdata(pdev);
+	int ret;
 
-	if (!bitmap_empty(smmu->context_map, ARM_SMMU_MAX_CBS))
-		dev_notice(&pdev->dev, "disabling translation\n");
+	if (smmu->skip_init) {
+		/* Firmware-owned streams still rely on the global configuration. */
+		dev_notice(smmu->dev, "preserving firmware SMMU state on shutdown\n");
+	} else {
+		if (!bitmap_empty(smmu->context_map, ARM_SMMU_MAX_CBS))
+			dev_notice(smmu->dev, "disabling translation\n");
 
-	arm_smmu_rpm_get(smmu);
-	/* Turn the thing off */
-	arm_smmu_gr0_write(smmu, ARM_SMMU_GR0_sCR0, ARM_SMMU_sCR0_CLIENTPD);
-	arm_smmu_rpm_put(smmu);
+		ret = arm_smmu_rpm_get(smmu);
+		if (ret) {
+			dev_err(smmu->dev, "failed to resume SMMU for shutdown: %d\n",
+				ret);
+		} else {
+			/* Turn off only an SMMU whose global state Linux owns. */
+			arm_smmu_gr0_write(smmu, ARM_SMMU_GR0_sCR0,
+					   ARM_SMMU_sCR0_CLIENTPD);
+			arm_smmu_rpm_put(smmu);
+		}
+	}
 
 	if (pm_runtime_enabled(smmu->dev))
 		pm_runtime_force_suspend(smmu->dev);

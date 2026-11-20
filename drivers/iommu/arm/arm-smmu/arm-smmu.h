@@ -284,6 +284,9 @@ struct arm_smmu_smr {
 	u16				id;
 	bool				valid;
 	bool				pinned;
+	bool				firmware;
+	bool				preserve_match;
+	u32				firmware_s2cr;
 };
 
 struct arm_smmu_device {

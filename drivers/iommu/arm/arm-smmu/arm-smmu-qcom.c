@@ -308,7 +308,7 @@ static int qcom_adreno_smmu_alloc_context_bank(struct arm_smmu_domain *smmu_doma
 					       struct arm_smmu_device *smmu,
 					       struct device *dev, int start)
 {
-	int count;
+	int count, ret;
 
 	/*
 	 * Assign context bank 0 to the GPU device so the GPU hardware can
@@ -322,7 +322,11 @@ static int qcom_adreno_smmu_alloc_context_bank(struct arm_smmu_domain *smmu_doma
 		count = smmu->num_context_banks;
 	}
 
-	return __arm_smmu_alloc_bitmap(smmu->context_map, start, count);
+	ret = __arm_smmu_alloc_bitmap(smmu->context_map, start, count);
+	if (ret == -ENOSPC)
+		dev_err(dev, "Adreno SMMU: no free context bank in [%d, %d)\n",
+			start, count);
+	return ret;
 }
 
 static bool qcom_adreno_can_do_ttbr1(struct arm_smmu_device *smmu)
