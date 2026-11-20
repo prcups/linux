@@ -44,6 +44,10 @@ static const struct pll_vco lucid_evo_vco[] = {
 	{ 249600000, 2020000000, 0 },
 };
 
+static const struct pll_vco sm7435_lucid_evo_vco[] = {
+	{ 249600000, 2000000000, 0 },
+};
+
 /* 600.0 MHz Configuration */
 static const struct alpha_pll_config disp_cc_pll0_config = {
 	.l = 0x1f,
@@ -52,6 +56,18 @@ static const struct alpha_pll_config disp_cc_pll0_config = {
 	.config_ctl_hi_val = 0x00182261,
 	.config_ctl_hi1_val = 0x32aa299c,
 	.user_ctl_val = 0x00000000,
+	.user_ctl_hi_val = 0x00000805,
+};
+
+/* SM7435 uses the same PLL layout, with its own calibration and output setup. */
+static const struct alpha_pll_config disp_cc_sm7435_pll_config = {
+	.l = 0x1f,
+	.cal_l = 0x44,
+	.alpha = 0x4000,
+	.config_ctl_val = 0x20485699,
+	.config_ctl_hi_val = 0x00182261,
+	.config_ctl_hi1_val = 0x32aa299c,
+	.user_ctl_val = 0x00000001,
 	.user_ctl_hi_val = 0x00000805,
 };
 
@@ -740,15 +756,18 @@ static int disp_cc_sm4450_probe(struct platform_device *pdev)
 {
 	struct qcom_cc_desc desc = disp_cc_sm4450_desc;
 	struct regmap *regmap;
-	bool handoff;
+	const struct alpha_pll_config *pll_config = &disp_cc_pll0_config;
+	const struct pll_vco *vco_table;
+	size_t num_vco;
+	bool sm7435;
 
 	regmap = qcom_cc_map(pdev, &disp_cc_sm4450_desc);
 	if (IS_ERR(regmap))
 		return PTR_ERR(regmap);
 
-	handoff = of_device_is_compatible(pdev->dev.of_node,
+	sm7435 = of_device_is_compatible(pdev->dev.of_node,
 					  "qcom,sm7435-dispcc");
-	if (handoff) {
+	if (sm7435) {
 		/*
 		 * The downstream parrot DISPCC exposes no GDSC provider. The
 		 * SM4450 GDSC register layout is not a valid substitute: attaching
@@ -757,12 +776,21 @@ static int disp_cc_sm4450_probe(struct platform_device *pdev)
 		 */
 		desc.gdscs = NULL;
 		desc.num_gdscs = 0;
-	} else {
-		clk_lucid_evo_pll_configure(&disp_cc_pll0, regmap,
-					    &disp_cc_pll0_config);
-		clk_lucid_evo_pll_configure(&disp_cc_pll1, regmap,
-					    &disp_cc_pll0_config);
+		pll_config = &disp_cc_sm7435_pll_config;
+	}
 
+	vco_table = sm7435 ? sm7435_lucid_evo_vco : lucid_evo_vco;
+	num_vco = sm7435 ? ARRAY_SIZE(sm7435_lucid_evo_vco) : ARRAY_SIZE(lucid_evo_vco);
+	disp_cc_pll0.vco_table = vco_table;
+	disp_cc_pll0.num_vco = num_vco;
+	disp_cc_pll1.vco_table = vco_table;
+	disp_cc_pll1.num_vco = num_vco;
+
+	/* The common helper preserves PLLs already running from boot firmware. */
+	clk_lucid_evo_pll_configure(&disp_cc_pll0, regmap, pll_config);
+	clk_lucid_evo_pll_configure(&disp_cc_pll1, regmap, pll_config);
+
+	if (!sm7435) {
 		/* Keep some clocks always enabled */
 		qcom_branch_set_clk_en(regmap, 0xe070); /* DISP_CC_SLEEP_CLK */
 		qcom_branch_set_clk_en(regmap, 0xe054); /* DISP_CC_XO_CLK */

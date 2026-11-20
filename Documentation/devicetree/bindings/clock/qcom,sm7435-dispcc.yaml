@@ -10,8 +10,7 @@ maintainers:
   - SignKirigami <prcups@krgm.moe>
 
 description: |
-  Qualcomm display clock control module provides clocks, resets and power
-  domains on SM7435.
+  Qualcomm display clock control module provides clocks and resets on SM7435.
 
   See also: include/dt-bindings/clock/qcom,sm7435-dispcc.h
 
@@ -31,7 +30,6 @@ properties:
 required:
   - compatible
   - clocks
-  - '#power-domain-cells'
 
 allOf:
   - $ref: qcom,gcc.yaml#
@@ -54,6 +52,5 @@ examples:
                  <&dsi0_phy DSI_PIXEL_PLL_CLK>;
         #clock-cells = <1>;
         #reset-cells = <1>;
-        #power-domain-cells = <1>;
     };
 ...
