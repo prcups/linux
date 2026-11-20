@@ -1002,15 +1002,16 @@ static bool a6xx_ucode_check_version(struct a6xx_gpu *a6xx_gpu,
 	struct adreno_gpu *adreno_gpu = &a6xx_gpu->base;
 	struct msm_gpu *gpu = &adreno_gpu->base;
 	const char *sqe_name = adreno_gpu->info->fw[ADRENO_FW_SQE];
-	u32 *buf = msm_gem_get_vaddr(obj);
+	u32 *buf;
 	bool ret = false;
 
-	if (IS_ERR(buf))
-		return false;
-
-	/* A7xx is safe! */
+	/* These generations do not require reading the microcode header. */
 	if (adreno_is_a7xx(adreno_gpu) || adreno_is_a702(adreno_gpu) || adreno_is_a8xx(adreno_gpu))
 		return true;
+
+	buf = msm_gem_get_vaddr(obj);
+	if (IS_ERR(buf))
+		return false;
 
 	/*
 	 * Targets up to a640 (a618, a630 and a640) need to check for a
@@ -1146,15 +1147,17 @@ static int a6xx_ucode_load(struct msm_gpu *gpu)
 		msm_gem_object_set_name(a6xx_gpu->shadow_bo, "shadow");
 	}
 
-	a6xx_gpu->pwrup_reglist_ptr = msm_gem_kernel_new(gpu->dev, PWRUP_REGLIST_SIZE,
-							 MSM_BO_WC  | MSM_BO_MAP_PRIV,
-							 gpu->vm, &a6xx_gpu->pwrup_reglist_bo,
-							 &a6xx_gpu->pwrup_reglist_iova);
+	if (!a6xx_gpu->pwrup_reglist_bo) {
+		a6xx_gpu->pwrup_reglist_ptr = msm_gem_kernel_new(gpu->dev, PWRUP_REGLIST_SIZE,
+								 MSM_BO_WC  | MSM_BO_MAP_PRIV,
+								 gpu->vm, &a6xx_gpu->pwrup_reglist_bo,
+								 &a6xx_gpu->pwrup_reglist_iova);
 
-	if (IS_ERR(a6xx_gpu->pwrup_reglist_ptr))
-		return PTR_ERR(a6xx_gpu->pwrup_reglist_ptr);
+		if (IS_ERR(a6xx_gpu->pwrup_reglist_ptr))
+			return PTR_ERR(a6xx_gpu->pwrup_reglist_ptr);
 
-	msm_gem_object_set_name(a6xx_gpu->pwrup_reglist_bo, "pwrup_reglist");
+		msm_gem_object_set_name(a6xx_gpu->pwrup_reglist_bo, "pwrup_reglist");
+	}
 
 	return 0;
 }
@@ -2349,10 +2352,8 @@ static void a6xx_destroy(struct msm_gpu *gpu)
 		drm_gem_object_put(a6xx_gpu->aqe_bo);
 	}
 
-	if (a6xx_gpu->shadow_bo) {
-		msm_gem_unpin_iova(a6xx_gpu->shadow_bo, gpu->vm);
-		drm_gem_object_put(a6xx_gpu->shadow_bo);
-	}
+	msm_gem_kernel_put(a6xx_gpu->shadow_bo, gpu->vm);
+	msm_gem_kernel_put(a6xx_gpu->pwrup_reglist_bo, gpu->vm);
 
 	a6xx_llc_slices_destroy(a6xx_gpu);
 
@@ -2412,14 +2413,26 @@ static struct drm_gpuvm *
 a6xx_create_private_vm(struct msm_gpu *gpu, bool kernel_managed)
 {
 	struct msm_mmu *mmu;
+	struct drm_gpuvm *vm;
+	bool trace = adreno_is_a710(to_adreno_gpu(gpu));
 
+	if (trace)
+		dev_info(&gpu->pdev->dev, "GMU_REBIND: private page table begin\n");
 	mmu = msm_iommu_pagetable_create(to_msm_vm(gpu->vm)->mmu, kernel_managed);
+
+	if (trace)
+		dev_info(&gpu->pdev->dev, "GMU_REBIND: private page table ret=%d\n",
+			 PTR_ERR_OR_ZERO(mmu));
 
 	if (IS_ERR(mmu))
 		return ERR_CAST(mmu);
 
-	return msm_gem_vm_create(gpu->dev, mmu, "gpu", ADRENO_VM_START,
+	vm = msm_gem_vm_create(gpu->dev, mmu, "gpu", ADRENO_VM_START,
 				 adreno_private_vm_size(gpu), kernel_managed);
+	if (trace)
+		dev_info(&gpu->pdev->dev, "GMU_REBIND: private VM ret=%d\n",
+			 PTR_ERR_OR_ZERO(vm));
+	return vm;
 }
 
 static uint32_t a6xx_get_rptr(struct msm_gpu *gpu, struct msm_ringbuffer *ring)

@@ -132,6 +132,8 @@ struct a6xx_gmu {
 #define GMU_STATUS_OOB_PERF_SET 2
 /* To track whether secure world init was done */
 #define GMU_STATUS_SECURE_INIT	3
+	/* DDR firmware buffers belong to this GMU instance. */
+	bool fw_loaded;
 	unsigned long status;
 };
 

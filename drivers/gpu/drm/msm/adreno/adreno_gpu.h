@@ -771,4 +771,8 @@ static inline uint32_t get_wptr(struct msm_ringbuffer *ring)
 	readl_poll_timeout((gpu)->mmio + ((addr) << 2), val, cond, \
 		interval, timeout)
 
+int a710_gmu_register(void);
+void a710_gmu_unregister(void);
+int a710_gmu_link(struct device *gpu);
+
 #endif /* __ADRENO_GPU_H__ */

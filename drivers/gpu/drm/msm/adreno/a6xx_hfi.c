@@ -108,6 +108,38 @@ static int a6xx_hfi_queue_write(struct a6xx_gmu *gmu,
 	return 0;
 }
 
+/* Sample at most 64 pending dwords without consuming firmware data. */
+static void a710_hfi_snapshot_debug_queue(struct a6xx_gmu *gmu)
+{
+	struct a6xx_hfi_queue *queue = &gmu->queues[2];
+	struct a6xx_hfi_queue_header *header = queue->header;
+	u32 read, write, count, i, words[64] = {};
+	const u32 size = SZ_4K / sizeof(u32);
+
+	if (!header || !queue->data)
+		return;
+
+	read = READ_ONCE(header->read_index);
+	write = READ_ONCE(header->write_index);
+	if (read >= size || write >= size) {
+		dev_err(gmu->dev, "GMU_REBIND: invalid debug queue indices %u/%u\n",
+			read, write);
+		return;
+	}
+
+	count = (write + size - read) % size;
+	/* Read the payload after observing the firmware's write index. */
+	dma_rmb();
+	for (i = 0; i < min_t(u32, count, ARRAY_SIZE(words)); i++)
+		words[i] = READ_ONCE(queue->data[(read + i) % size]);
+
+	dev_err(gmu->dev, "GMU_REBIND: debug queue %u/%u pending=%u sampled=%u\n",
+		read, write, count, min_t(u32, count, ARRAY_SIZE(words)));
+	for (i = 0; i < min_t(u32, count, ARRAY_SIZE(words)); i += 4)
+		dev_err(gmu->dev, "GMU_REBIND: debug words[%u]=%08x %08x %08x %08x\n",
+			i, words[i], words[i + 1], words[i + 2], words[i + 3]);
+}
+
 static int a6xx_hfi_wait_for_msg_interrupt(struct a6xx_gmu *gmu, u32 id, u32 seqnum)
 {
 	int ret;
@@ -136,6 +168,16 @@ static int a6xx_hfi_wait_for_msg_interrupt(struct a6xx_gmu *gmu, u32 id, u32 seq
 		DRM_DEV_ERROR(gmu->dev,
 			"Message %s id %d timed out waiting for response\n",
 			a6xx_hfi_msg_id[id], seqnum);
+		if (adreno_is_a710(&a6xx_gpu->base)) {
+			struct a6xx_hfi_queue_header *cmd = gmu->queues[HFI_COMMAND_QUEUE].header;
+			struct a6xx_hfi_queue_header *rsp = gmu->queues[HFI_RESPONSE_QUEUE].header;
+
+			dev_err(gmu->dev,
+				"GMU_REBIND: HFI status=%#x cmd=%u/%u rsp=%u/%u\n", val,
+				READ_ONCE(cmd->read_index), READ_ONCE(cmd->write_index),
+				READ_ONCE(rsp->read_index), READ_ONCE(rsp->write_index));
+			a710_hfi_snapshot_debug_queue(gmu);
+		}
 		return -ETIMEDOUT;
 	}
 

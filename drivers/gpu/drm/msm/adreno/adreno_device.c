@@ -24,10 +24,6 @@ bool disable_acd;
 MODULE_PARM_DESC(disable_acd, "Forcefully disable GPU ACD");
 module_param_unsafe(disable_acd, bool, 0400);
 
-static bool portov_hold_gpu = true;
-module_param(portov_hold_gpu, bool, 0644);
-MODULE_PARM_DESC(portov_hold_gpu, "Defer portov A710 probe for staged hardware tests");
-
 static bool skip_gpu;
 MODULE_PARM_DESC(skip_gpu, "Disable GPU driver register (0=enable GPU driver register (default), 1=skip GPU driver register");
 module_param(skip_gpu, bool, 0400);
@@ -265,6 +261,8 @@ static void adreno_unbind(struct device *dev, struct device *master,
 		WARN_ON_ONCE(adreno_system_suspend(dev));
 	gpu->funcs->destroy(gpu);
 
+	/* The component master survives unbind and can bind a new GPU. */
+	priv->gpu = NULL;
 	priv->gpu_pdev = NULL;
 }
 
@@ -275,9 +273,12 @@ static const struct component_ops a3xx_ops = {
 
 static int adreno_probe(struct platform_device *pdev)
 {
-	if (of_device_is_compatible(pdev->dev.of_node, "qcom,adreno-710.0") &&
-	    READ_ONCE(portov_hold_gpu))
-		return -EPROBE_DEFER;
+	int ret;
+
+	ret = a710_gmu_link(&pdev->dev);
+	if (ret)
+		return ret;
+
 	if (of_device_is_compatible(pdev->dev.of_node, "amd,imageon") ||
 	    msm_gpu_no_components())
 		return msm_gpu_probe(pdev, &a3xx_ops);
@@ -287,12 +288,12 @@ static int adreno_probe(struct platform_device *pdev)
 
 static void adreno_remove(struct platform_device *pdev)
 {
-	struct msm_drm_private *priv = platform_get_drvdata(pdev);
-
-	if (priv->kms_init)
-		component_del(&pdev->dev, &a3xx_ops);
-	else
+	/* Match the probe path; drvdata is owned by GPU initialization. */
+	if (of_device_is_compatible(pdev->dev.of_node, "amd,imageon") ||
+	    msm_gpu_no_components())
 		msm_gpu_remove(pdev, &a3xx_ops);
+	else
+		component_del(&pdev->dev, &a3xx_ops);
 }
 
 static void adreno_shutdown(struct platform_device *pdev)
@@ -423,12 +424,26 @@ static struct platform_driver adreno_driver = {
 	},
 };
 
+static bool adreno_registered;
+
 void __init adreno_register(void)
 {
+	int ret;
+
 	if (skip_gpu)
 		return;
 
-	platform_driver_register(&adreno_driver);
+	ret = a710_gmu_register();
+	if (ret) {
+		pr_err("Failed to register A710 GMU driver: %d\n", ret);
+		return;
+	}
+
+	ret = platform_driver_register(&adreno_driver);
+	if (ret)
+		a710_gmu_unregister();
+	else
+		adreno_registered = true;
 }
 
 void __exit adreno_unregister(void)
@@ -436,5 +451,9 @@ void __exit adreno_unregister(void)
 	if (skip_gpu)
 		return;
 
+	if (!adreno_registered)
+		return;
+
 	platform_driver_unregister(&adreno_driver);
+	a710_gmu_unregister();
 }
