@@ -1122,9 +1122,9 @@ static int arm_smmu_validate_firmware_sme(struct arm_smmu_device *smmu, int idx)
 	id = FIELD_GET(ARM_SMMU_SMR_ID, smr);
 	mask = FIELD_GET(ARM_SMMU_SMR_MASK, smr);
 	if (!valid || mask != entry->mask || ((id ^ entry->id) & ~mask) ||
-     ((s2cr ^ entry->firmware_s2cr) & cfg_mask))
+	    ((s2cr ^ entry->firmware_s2cr) & cfg_mask))
 		return dev_err_probe(smmu->dev, -EIO,
-                       "firmware mapping changed before handoff at SMR %d\n", idx);
+				     "firmware mapping changed before handoff at SMR %d\n", idx);
 	return 0;
 }
 
@@ -1217,7 +1217,7 @@ static void arm_smmu_master_free_smes(struct arm_smmu_master_cfg *cfg,
 }
 
 static int arm_smmu_master_validate_handoff(struct arm_smmu_master_cfg *cfg,
-                                         struct iommu_fwspec *fwspec)
+					    struct iommu_fwspec *fwspec)
 {
 	struct arm_smmu_device *smmu = cfg->smmu;
 	int i, idx, ret = 0;
@@ -1967,13 +1967,13 @@ static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 out_free:
 	if (preserved) {
 		if (smmu->skip_init)
-			dev_notice(smmu->dev,
+			dev_dbg(smmu->dev,
 				   "firmware SMR mask bits: %#x\n",
 				   smmu->smr_mask_mask);
-		dev_notice(smmu->dev,
+		dev_dbg(smmu->dev,
 			   "%u firmware SMR mappings preserved, %u reclaimable\n",
 			   preserved, reclaimed);
-		dev_notice(smmu->dev,
+		dev_dbg(smmu->dev,
 			   "%u context banks reserved, %u available\n",
 			   reserved, smmu->num_context_banks -
 			   bitmap_weight(smmu->context_map,
@@ -1990,7 +1990,7 @@ static void arm_smmu_device_reset(struct arm_smmu_device *smmu)
 	u32 reg;
 
 	if (smmu->skip_init) {
-		dev_notice(smmu->dev,
+		dev_dbg(smmu->dev,
 			   "preserving firmware SMMU initialization\n");
 		return;
 	}
@@ -2650,7 +2650,7 @@ static void arm_smmu_device_shutdown(struct platform_device *pdev)
 
 	if (smmu->skip_init) {
 		/* Firmware-owned streams still rely on the global configuration. */
-		dev_notice(smmu->dev, "preserving firmware SMMU state on shutdown\n");
+		dev_dbg(smmu->dev, "preserving firmware SMMU state on shutdown\n");
 	} else {
 		if (!bitmap_empty(smmu->context_map, ARM_SMMU_MAX_CBS))
 			dev_notice(smmu->dev, "disabling translation\n");
