@@ -2326,6 +2326,23 @@ static int qmp_ufs_set_mode(struct phy *phy, enum phy_mode mode, int submode)
 	return 0;
 }
 
+static void qmp_ufs_put_reset(void *data)
+{
+	struct qmp_ufs *qmp = data;
+
+	reset_control_put(qmp->ufs_reset);
+	qmp->ufs_reset = NULL;
+}
+
+static int qmp_ufs_phy_exit(struct phy *phy)
+{
+	struct qmp_ufs *qmp = phy_get_drvdata(phy);
+
+	if (qmp->ufs_reset)
+		devm_release_action(qmp->dev, qmp_ufs_put_reset, qmp);
+	return 0;
+}
+
 static int qmp_ufs_phy_init(struct phy *phy)
 {
 	struct qmp_ufs *qmp = phy_get_drvdata(phy);
@@ -2342,7 +2359,7 @@ static int qmp_ufs_phy_init(struct phy *phy)
 	 */
 	if (!qmp->ufs_reset) {
 		qmp->ufs_reset =
-			devm_reset_control_get_exclusive(qmp->dev, "ufsphy");
+			reset_control_get_exclusive(qmp->dev, "ufsphy");
 
 		if (IS_ERR(qmp->ufs_reset)) {
 			ret = PTR_ERR(qmp->ufs_reset);
@@ -2350,6 +2367,9 @@ static int qmp_ufs_phy_init(struct phy *phy)
 			qmp->ufs_reset = NULL;
 			return ret;
 		}
+		ret = devm_add_action_or_reset(qmp->dev, qmp_ufs_put_reset, qmp);
+		if (ret)
+			return ret;
 	}
 
 	return 0;
@@ -2357,6 +2377,7 @@ static int qmp_ufs_phy_init(struct phy *phy)
 
 static const struct phy_ops qcom_qmp_ufs_phy_ops = {
 	.init		= qmp_ufs_phy_init,
+	.exit		= qmp_ufs_phy_exit,
 	.power_on	= qmp_ufs_power_on,
 	.power_off	= qmp_ufs_power_off,
 	.calibrate	= qmp_ufs_phy_calibrate,
