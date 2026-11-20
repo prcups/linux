@@ -25,13 +25,7 @@
 		#size-cells = <2>;
 		ranges;
 
-		/*
-		 * The firmware reserves a continuous-splash framebuffer and the
-		 * panel keeps scanning out of it, so it can double as a console.
-		 * Same values as diagnostics/portov-console-fixup.dtsi, but
-		 * expressed here because this tree is used directly rather than
-		 * as the base for that fixup.  Diagnostic-only: not upstreamable.
-		 */
+		/* Boot firmware scanout; native display ownership is handed off later. */
 		framebuffer@b8000000 {
 			compatible = "simple-framebuffer";
 			reg = <0x00 0xb8000000 0x00 0x9e3400>;
@@ -49,9 +43,6 @@
 			format = "x8r8g8b8";
 		};
 	};
-
-
-
 
 	panel_vddio: regulator-panel-vddio {
 		compatible = "regulator-fixed";
@@ -257,15 +248,7 @@
 	};
 };
 
-/*
- * uart3 stays disabled: it is described as a bare `qcom,geni-debug-uart`
- * without a `geni-se-qup` wrapper parent, and mainline's geni-se glue needs
- * that parent - geni_se_clks_on() dereferences se->wrapper, which is NULL
- * here, so enabling it oopses the kernel (data abort at
- * geni_se_clks_on+0x1c).  The console paths used by the diagnostic payloads
- * are portovfb and the USB ACM gadget, so nothing needs this node; a real
- * UART needs the QUP wrapper description plus the GCC SE clocks.
- */
+/* Debug UART routing and a physical console have not been validated. */
 &uart3 {
 	status = "disabled";
 };

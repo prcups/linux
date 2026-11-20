@@ -48,11 +48,6 @@
 			clock-output-names = "sleep_clk";
 		};
 
-
-
-
-
-
 	};
 
 	clk_virt: interconnect-0 {
