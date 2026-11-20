@@ -8,6 +8,7 @@
 #include "sm7435.dtsi"
 
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/spmi/spmi.h>
 
 / {
 	model = "Motorola moto g67 power 5G";
@@ -22,6 +23,7 @@
 		bootargs = "console=ttyGS0,115200n8 ignore_loglevel printk.time=1";
 		#address-cells = <2>;
 		#size-cells = <2>;
+		ranges;
 
 		/*
 		 * The firmware reserves a continuous-splash framebuffer and the
@@ -33,6 +35,14 @@
 		framebuffer@b8000000 {
 			compatible = "simple-framebuffer";
 			reg = <0x00 0xb8000000 0x00 0x9e3400>;
+			clocks = <&dispcc DISP_CC_MDSS_AHB_CLK>,
+				 <&gcc GCC_DISP_HF_AXI_CLK>,
+				 <&dispcc DISP_CC_MDSS_MDP_CLK>,
+				 <&dispcc DISP_CC_MDSS_VSYNC_CLK>,
+				 <&dispcc DISP_CC_MDSS_BYTE0_CLK>,
+				 <&dispcc DISP_CC_MDSS_BYTE0_INTF_CLK>,
+				 <&dispcc DISP_CC_MDSS_PCLK0_CLK>;
+			power-domains = <&rpmhpd RPMHPD_CX>;
 			width = <1080>;
 			height = <2400>;
 			stride = <4320>;
@@ -40,59 +50,8 @@
 		};
 	};
 
-	/* Bring-up: model the measured firmware-enabled rails, no PMIC writes. */
-	ufs_vdda_phy: regulator-ufs-vdda-phy {
-		compatible = "regulator-fixed";
-		regulator-name = "ufs_vdda_phy";
-		regulator-min-microvolt = <880000>;
-		regulator-max-microvolt = <880000>;
-		regulator-always-on;
-	};
-	ufs_vdda_pll: regulator-ufs-vdda-pll {
-		compatible = "regulator-fixed";
-		regulator-name = "ufs_vdda_pll";
-		regulator-min-microvolt = <1200000>;
-		regulator-max-microvolt = <1200000>;
-		regulator-always-on;
-	};
-	ufs_vccq: regulator-ufs-vccq {
-		compatible = "regulator-fixed";
-		regulator-name = "ufs_vccq";
-		regulator-min-microvolt = <1200000>;
-		regulator-max-microvolt = <1200000>;
-		regulator-always-on;
-	};
-	ufs_vccq2: regulator-ufs-vccq2 {
-		compatible = "regulator-fixed";
-		regulator-name = "ufs_vccq2";
-		regulator-min-microvolt = <1800000>;
-		regulator-max-microvolt = <1800000>;
-		regulator-always-on;
-	};
 
-	usb_hs_core: regulator-usb-hs-core {
-		compatible = "regulator-fixed";
-		regulator-name = "usb_hs_core";
-		regulator-min-microvolt = <880000>;
-		regulator-max-microvolt = <880000>;
-		regulator-always-on;
-	};
 
-	usb_hs_1v8: regulator-usb-hs-1v8 {
-		compatible = "regulator-fixed";
-		regulator-name = "usb_hs_1v8";
-		regulator-min-microvolt = <1800000>;
-		regulator-max-microvolt = <1800000>;
-		regulator-always-on;
-	};
-
-	usb_hs_3v3: regulator-usb-hs-3v3 {
-		compatible = "regulator-fixed";
-		regulator-name = "usb_hs_3v3";
-		regulator-min-microvolt = <3300000>;
-		regulator-max-microvolt = <3300000>;
-		regulator-always-on;
-	};
 
 	panel_vddio: regulator-panel-vddio {
 		compatible = "regulator-fixed";
@@ -152,17 +111,140 @@
 };
 
 &reserved_memory {
-	/*
-	 * Match the official portov continuous-splash carveout. Keep it in
-	 * the linear map: portovfb writes through phys_to_virt(), but these
-	 * pages must never be handed to the general-purpose allocator.
-	 */
-	splash_mem: framebuffer@b8000000 {
-		reg = <0x0 0xb8000000 0x0 0x02b00000>;
+	/* Preserve the firmware memory layout used by portov. */
+	memory@80000000 {
+		reg = <0x0 0x80000000 0x0 0x600000>;
+		no-map;
 	};
 
-	smem_mem: smem@80900000 {
-		reg = <0x0 0x80900000 0x0 0x200000>;
+	memory@80600000 {
+		reg = <0x0 0x80600000 0x0 0x40000>;
+		no-map;
+	};
+
+	memory@80640000 {
+		reg = <0x0 0x80640000 0x0 0x1c0000>;
+		no-map;
+	};
+
+	memory@80800000 {
+		reg = <0x0 0x80800000 0x0 0x60000>;
+		no-map;
+	};
+
+	memory@80880000 {
+		reg = <0x0 0x80880000 0x0 0x20000>;
+		no-map;
+	};
+
+	memory@808a0000 {
+		reg = <0x0 0x808a0000 0x0 0x40000>;
+		no-map;
+	};
+
+	memory@808e0000 {
+		reg = <0x0 0x808e0000 0x0 0x4000>;
+		no-map;
+	};
+
+	memory@808e4000 {
+		reg = <0x0 0x808e4000 0x0 0x10000>;
+		no-map;
+	};
+
+	memory@80b00000 {
+		reg = <0x0 0x80b00000 0x0 0x100000>;
+		no-map;
+	};
+
+	memory@80c00000 {
+		reg = <0x0 0x80c00000 0x0 0x1000>;
+		no-map;
+	};
+
+	memory@82a00000 {
+		reg = <0x0 0x82a00000 0x0 0xc00000>;
+		no-map;
+	};
+
+	memory@84b00000 {
+		reg = <0x0 0x84b00000 0x0 0x800000>;
+		no-map;
+	};
+
+	wpss_mem: memory@85300000 {
+		reg = <0x0 0x85300000 0x0 0x1900000>;
+		no-map;
+	};
+
+	memory@86c00000 {
+		reg = <0x0 0x86c00000 0x0 0x700000>;
+		no-map;
+	};
+
+	adsp_mem: memory@87300000 {
+		reg = <0x0 0x87300000 0x0 0x2100000>;
+		no-map;
+	};
+
+	cdsp_mem: memory@89400000 {
+		reg = <0x0 0x89400000 0x0 0xa00000>;
+		no-map;
+	};
+
+	memory@89e00000 {
+		reg = <0x0 0x89e00000 0x0 0x10000>;
+		no-map;
+	};
+
+	ipa_fw_mem: memory@89e10000 {
+		reg = <0x0 0x89e10000 0x0 0xa000>;
+		no-map;
+	};
+
+	mpss_mem: memory@8bc00000 {
+		reg = <0x0 0x8bc00000 0x0 0xe600000>;
+		no-map;
+	};
+
+	memory@a6e00000 {
+		reg = <0x0 0xa6e00000 0x0 0x40000>;
+		no-map;
+	};
+
+	memory@a6f00000 {
+		reg = <0x0 0xa6f00000 0x0 0x100000>;
+		no-map;
+	};
+
+	memory@e0600000 {
+		reg = <0x0 0xe0600000 0x0 0x400000>;
+		no-map;
+	};
+
+	memory@e8800000 {
+		reg = <0x0 0xe8800000 0x0 0x100000>;
+		no-map;
+	};
+
+	memory@e8900000 {
+		reg = <0x0 0xe8900000 0x0 0x680000>;
+		no-map;
+	};
+
+	memory@e8f80000 {
+		reg = <0x0 0xe8f80000 0x0 0x500000>;
+		no-map;
+	};
+
+	gpu_microcode_mem: memory@89e1a000 {
+		reg = <0x0 0x89e1a000 0x0 0x2000>;
+		no-map;
+	};
+
+	/* Reserved for firmware scanout and mapped explicitly by simplefb. */
+	splash_mem: framebuffer@b8000000 {
+		reg = <0x0 0xb8000000 0x0 0x02b00000>;
 		no-map;
 	};
 
@@ -188,8 +270,84 @@
 	status = "disabled";
 };
 
-&usb_1 {
+&tlmm {
+	gpio-reserved-ranges = <0 4>, <18 4>, <38 1>;
+};
+
+&usb_hsphy {
+	vdda-pll-supply = <&ufs_vdda_phy>;
+	vdda18-supply = <&usb_hs_1v8>;
+	vdda33-supply = <&usb_hs_3v3>;
 	status = "okay";
+};
+
+&pmic_glink {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	connector@0 {
+		compatible = "usb-c-connector";
+		reg = <0>;
+		power-role = "dual";
+		data-role = "dual";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+				portov_usb_hs: endpoint {
+					remote-endpoint = <&portov_usb_role>;
+				};
+			};
+
+			port@1 {
+				reg = <1>;
+				portov_usb_ss: endpoint {
+					remote-endpoint = <&portov_qmp_out>;
+				};
+			};
+		};
+	};
+};
+
+&usb_ssphy {
+	vdda-phy-supply = <&usb_ss_vdda_phy>;
+	vdda-pll-supply = <&ufs_vdda_pll>;
+	orientation-switch;
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+			portov_qmp_out: endpoint {
+				remote-endpoint = <&portov_usb_ss>;
+			};
+		};
+	};
+};
+
+&usb_1 {
+	/* Keep USB2 LPM disabled for the current gadget configuration. */
+	snps,dis_enblslpm_quirk;
+	dr_mode = "otg";
+	usb-role-switch;
+	role-switch-default-mode = "peripheral";
+	phys = <&usb_hsphy>;
+	phy-names = "usb2-phy";
+	maximum-speed = "high-speed";
+	qcom,select-utmi-as-pipe-clk;
+	status = "okay";
+
+	port {
+		portov_usb_role: endpoint {
+			remote-endpoint = <&portov_usb_hs>;
+		};
+	};
 };
 
 &dispcc {
@@ -198,6 +356,19 @@
 
 &mdss {
 	status = "okay";
+};
+
+&apps_smmu {
+	/* Access limits for the portov firmware handoff. */
+	qcom,skip-init;
+	qcom,num-smr-override = <120>;
+	qcom,num-context-banks-override = <78>;
+	/* Streams reclaimed from the portov boot firmware. */
+	qcom,reclaim-smrs = <0x80 0x0>, <0x800 0x402>, <0x20 0x0>;
+};
+
+&mdss_dpu {
+	iommus = <&apps_smmu 0x800 0x402>;
 };
 
 &mdss_dsi0 {
@@ -230,8 +401,59 @@
 	status = "okay";
 };
 
+&apps_rsc {
+	regulators {
+		compatible = "qcom,pm6450-rpmh-regulators";
+		qcom,pmic-id = "b";
+
+		ufs_vdda_phy: ldo5 {
+			regulator-name = "ufs_vdda_phy";
+			regulator-always-on;
+		};
+
+		usb_ss_vdda_phy: ldo7 {
+			regulator-name = "usb_ss_vdda_phy";
+			regulator-min-microvolt = <912000>;
+			regulator-max-microvolt = <912000>;
+			regulator-allow-set-load;
+			status = "disabled";
+		};
+
+		ufs_vccq: ldo13 {
+			regulator-name = "ufs_vccq";
+			regulator-always-on;
+		};
+
+		ufs_vdda_pll: ldo16 {
+			regulator-name = "ufs_vdda_pll";
+			regulator-always-on;
+		};
+
+		ufs_vccq2: ldo19 {
+			regulator-name = "ufs_vccq2";
+			regulator-always-on;
+		};
+
+		usb_hs_1v8: ldo23 {
+			regulator-name = "usb_hs_1v8";
+			regulator-always-on;
+		};
+
+		usb_hs_3v3: ldo25 {
+			regulator-name = "usb_hs_3v3";
+			regulator-always-on;
+		};
+
+		ufs_vcc: ldo24 {
+			regulator-name = "ufs_vcc";
+			regulator-always-on;
+		};
+	};
+};
+
 &ufs_mem_hc {
-	/* VCC is a firmware-enabled switch; leave it unmanaged for bring-up. */
+	vcc-supply = <&ufs_vcc>;
+	vcc-max-microamp = <1200000>;
 	vccq-supply = <&ufs_vccq>;
 	vccq2-supply = <&ufs_vccq2>;
 	vccq-max-microamp = <1200000>;
@@ -252,10 +474,10 @@
 
 &tlmm {
 	touch_spi_pins: touch-spi-state {
-		data0 { pins = "gpio10"; function = "qup1_se3_l0"; drive-strength = <6>; bias-disable; };
-		data1 { pins = "gpio11"; function = "qup1_se3_l1"; drive-strength = <6>; bias-disable; };
-		clock { pins = "gpio12"; function = "qup1_se3_l2"; drive-strength = <6>; bias-disable; };
-		cs { pins = "gpio13"; function = "qup1_se3_l3"; drive-strength = <6>; bias-disable; };
+		data0-pins { pins = "gpio10"; function = "qup1_se3_l0"; drive-strength = <6>; bias-disable; };
+		data1-pins { pins = "gpio11"; function = "qup1_se3_l1"; drive-strength = <6>; bias-disable; };
+		clock-pins { pins = "gpio12"; function = "qup1_se3_l2"; drive-strength = <6>; bias-disable; };
+		cs-pins { pins = "gpio13"; function = "qup1_se3_l3"; drive-strength = <6>; bias-disable; };
 	};
 	touch_irq_pins: touch-irq-state {
 		pins = "gpio65";
@@ -347,6 +569,11 @@
 
 &gpu {
 	status = "okay";
+
+	gpu_zap_shader: zap-shader {
+		memory-region = <&gpu_microcode_mem>;
+		firmware-name = "qcom/a710_zap.mdt";
+	};
 };
 
 &gmu {
@@ -355,4 +582,82 @@
 
 &adreno_smmu {
 	status = "okay";
+};
+
+&spmi_bus {
+	status = "okay";
+
+	pmic@0 {
+		compatible = "qcom,pmk8350", "qcom,spmi-pmic";
+		reg = <0 SPMI_USID>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		rtc@6100 {
+			compatible = "qcom,pmk8350-rtc";
+			reg = <0x6100>, <0x6200>;
+			reg-names = "rtc", "alarm";
+			interrupts = <0 0x62 1 IRQ_TYPE_EDGE_RISING>;
+			wakeup-source;
+		};
+	};
+};
+
+&smp2p_cdsp {
+	status = "okay";
+};
+
+&remoteproc_cdsp {
+	memory-region = <&cdsp_mem>;
+	status = "okay";
+
+	glink-edge {
+		fastrpc {
+			compatible = "qcom,fastrpc";
+			qcom,glink-channels = "fastrpcglink-apps-dsp";
+			label = "cdsp";
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			compute-cb@1 {
+				compatible = "qcom,fastrpc-compute-cb";
+				reg = <1>;
+				iommus = <&apps_smmu 0x1401 0x400>;
+				dma-coherent;
+			};
+		};
+	};
+};
+
+&smp2p_adsp {
+	status = "okay";
+};
+
+&remoteproc_adsp {
+	memory-region = <&adsp_mem>;
+	status = "okay";
+};
+
+&smp2p_wpss {
+	status = "okay";
+};
+
+&remoteproc_wpss {
+	memory-region = <&wpss_mem>;
+	status = "okay";
+};
+
+&smp2p_modem {
+	status = "okay";
+};
+
+&remoteproc_mpss {
+	memory-region = <&mpss_mem>;
+	status = "okay";
+};
+
+&ipa {
+	qcom,gsi-loader = "self";
+	memory-region = <&ipa_fw_mem>;
+	firmware-name = "ipa_fws.mdt";
 };
