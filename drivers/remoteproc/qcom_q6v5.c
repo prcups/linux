@@ -230,7 +230,7 @@ static irqreturn_t q6v5_stop_interrupt(int irq, void *data)
 int qcom_q6v5_request_stop(struct qcom_q6v5 *q6v5, struct qcom_sysmon *sysmon)
 {
 	bool was_running = q6v5->running;
-	int ret;
+	int ret, clear_ret;
 
 	q6v5->running = false;
 
@@ -238,14 +238,20 @@ int qcom_q6v5_request_stop(struct qcom_q6v5 *q6v5, struct qcom_sysmon *sysmon)
 	if (!was_running || qcom_sysmon_shutdown_acked(sysmon))
 		return 0;
 
-	qcom_smem_state_update_bits(q6v5->state,
-				    BIT(q6v5->stop_bit), BIT(q6v5->stop_bit));
+	ret = qcom_smem_state_update_bits(q6v5->state, BIT(q6v5->stop_bit),
+					 BIT(q6v5->stop_bit));
+	if (ret) {
+		dev_err(q6v5->dev, "failed to set stop bit: %d\n", ret);
+		return ret;
+	}
 
 	ret = wait_for_completion_timeout(&q6v5->stop_done, 5 * HZ);
 
-	qcom_smem_state_update_bits(q6v5->state, BIT(q6v5->stop_bit), 0);
+	clear_ret = qcom_smem_state_update_bits(q6v5->state, BIT(q6v5->stop_bit), 0);
+	if (clear_ret)
+		dev_err(q6v5->dev, "failed to clear stop bit: %d\n", clear_ret);
 
-	return ret == 0 ? -ETIMEDOUT : 0;
+	return ret == 0 ? -ETIMEDOUT : clear_ret;
 }
 EXPORT_SYMBOL_GPL(qcom_q6v5_request_stop);
 

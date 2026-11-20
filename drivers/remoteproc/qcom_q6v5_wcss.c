@@ -711,8 +711,8 @@ static int q6v5_wcss_stop(struct rproc *rproc)
 	/* WCSS powerdown */
 	if (wcss->requires_force_stop) {
 		ret = qcom_q6v5_request_stop(&wcss->q6v5, NULL);
-		if (ret == -ETIMEDOUT) {
-			dev_err(wcss->dev, "timed out on wait\n");
+		if (ret) {
+			dev_err(wcss->dev, "failed to request stop: %d\n", ret);
 			return ret;
 		}
 	}

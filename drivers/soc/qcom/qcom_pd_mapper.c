@@ -184,11 +184,11 @@ static void qcom_pdm_get_domain_list(struct qmi_handle *qmi,
 		list_for_each_entry(domain, &service->domains, list) {
 			u32 i = rsp->total_domains++;
 
-			if (i >= offset && i < SERVREG_DOMAIN_LIST_LENGTH) {
+			if (i >= offset && rsp->domain_list_len < SERVREG_DOMAIN_LIST_LENGTH) {
 				u32 j = rsp->domain_list_len++;
 
 				strscpy(rsp->domain_list[j].name, domain->name,
-					sizeof(rsp->domain_list[i].name));
+					sizeof(rsp->domain_list[j].name));
 				rsp->domain_list[j].instance = domain->instance_id;
 
 				pr_debug("PDM: found %s / %d\n", domain->name,
@@ -567,6 +567,16 @@ static const struct qcom_pdm_domain_data *sm7150_domains[] = {
 	NULL,
 };
 
+static const struct qcom_pdm_domain_data *sm7435_domains[] = {
+	&adsp_root_pd,
+	&adsp_sensor_pd,
+	&adsp_audio_pd,
+	&adsp_charger_pd,
+	&cdsp_root_pd,
+	&mpss_root_pd_gps_pdr,
+	NULL,
+};
+
 static const struct qcom_pdm_domain_data *sm8150_domains[] = {
 	&adsp_audio_pd,
 	&adsp_root_pd,
@@ -656,6 +666,7 @@ static const struct of_device_id qcom_pdm_domains[] __maybe_unused = {
 	{ .compatible = "qcom,sm7150", .data = sm7150_domains, },
 	{ .compatible = "qcom,sm7225", .data = sm6350_domains, },
 	{ .compatible = "qcom,sm7325", .data = sc7280_domains, },
+	{ .compatible = "qcom,sm7435", .data = sm7435_domains, },
 	{ .compatible = "qcom,sm8150", .data = sm8150_domains, },
 	{ .compatible = "qcom,sm8250", .data = sm8250_domains, },
 	{ .compatible = "qcom,sm8350", .data = sm8350_domains, },
