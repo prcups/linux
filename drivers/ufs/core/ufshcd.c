@@ -1926,6 +1926,21 @@ static void ufshcd_exit_clk_scaling(struct ufs_hba *hba)
 	hba->clk_scaling.is_initialized = false;
 }
 
+/* Keep scaling workers away from queues once removal starts. */
+static void ufshcd_stop_clk_scaling_for_remove(struct ufs_hba *hba)
+{
+	unsigned long flags;
+
+	if (!hba->clk_scaling.is_initialized)
+		return;
+
+	ufshcd_remove_clk_scaling_sysfs(hba);
+	spin_lock_irqsave(&hba->clk_scaling.lock, flags);
+	hba->clk_scaling.is_enabled = false;
+	spin_unlock_irqrestore(&hba->clk_scaling.lock, flags);
+	ufshcd_suspend_clkscaling(hba);
+}
+
 static void ufshcd_ungate_work(struct work_struct *work)
 {
 	int ret;
@@ -10903,6 +10918,7 @@ void ufshcd_remove(struct ufs_hba *hba)
 {
 	if (hba->ufs_device_wlun)
 		ufshcd_rpm_get_sync(hba);
+	ufshcd_stop_clk_scaling_for_remove(hba);
 	ufs_hwmon_remove(hba);
 	ufs_bsg_remove(hba);
 	ufs_rpmb_remove(hba);
