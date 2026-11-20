@@ -11,6 +11,7 @@
 #include <linux/irqchip.h>
 #include <linux/irqdesc.h>
 #include <linux/irqchip/chained_irq.h>
+#include <linux/of_address.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
@@ -19,6 +20,7 @@
 #include <linux/soc/qcom/ubwc.h>
 
 #include "msm_kms.h"
+#include "disp/dpu1/dpu_hw_intf.h"
 
 #include <generated/mdss.xml.h>
 
@@ -46,29 +48,41 @@ struct msm_mdss {
 	struct icc_path *reg_bus_path;
 };
 
+static struct icc_path *msm_mdss_get_optional_icc(struct device *dev,
+						 const char *name)
+{
+	int index;
+
+	index = of_property_match_string(dev->of_node, "interconnect-names", name);
+	if (index == -EINVAL || index == -ENODATA)
+		return NULL;
+	if (index < 0)
+		return ERR_PTR(index);
+
+	return devm_of_icc_get_by_index(dev, index);
+}
+
 static int msm_mdss_parse_data_bus_icc_path(struct device *dev,
 					    struct msm_mdss *msm_mdss)
 {
-	struct icc_path *path0;
-	struct icc_path *path1;
-	struct icc_path *reg_bus_path;
+	struct icc_path *path;
 
-	path0 = devm_of_icc_get(dev, "mdp0-mem");
-	if (IS_ERR_OR_NULL(path0))
-		return PTR_ERR_OR_ZERO(path0);
+	path = devm_of_icc_get(dev, "mdp0-mem");
+	if (IS_ERR(path))
+		return dev_err_probe(dev, PTR_ERR(path), "failed to get mdp0-mem path\n");
+	if (path)
+		msm_mdss->mdp_path[msm_mdss->num_mdp_paths++] = path;
 
-	msm_mdss->mdp_path[0] = path0;
-	msm_mdss->num_mdp_paths = 1;
+	path = msm_mdss_get_optional_icc(dev, "mdp1-mem");
+	if (IS_ERR(path))
+		return dev_err_probe(dev, PTR_ERR(path), "failed to get mdp1-mem path\n");
+	if (path)
+		msm_mdss->mdp_path[msm_mdss->num_mdp_paths++] = path;
 
-	path1 = devm_of_icc_get(dev, "mdp1-mem");
-	if (!IS_ERR_OR_NULL(path1)) {
-		msm_mdss->mdp_path[1] = path1;
-		msm_mdss->num_mdp_paths++;
-	}
-
-	reg_bus_path = of_icc_get(dev, "cpu-cfg");
-	if (!IS_ERR_OR_NULL(reg_bus_path))
-		msm_mdss->reg_bus_path = reg_bus_path;
+	path = msm_mdss_get_optional_icc(dev, "cpu-cfg");
+	if (IS_ERR(path))
+		return dev_err_probe(dev, PTR_ERR(path), "failed to get cpu-cfg path\n");
+	msm_mdss->reg_bus_path = path;
 
 	return 0;
 }
@@ -238,11 +252,15 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 	 * the interconnect is enabled (non-zero bandwidth). Let's make sure
 	 * that the interconnects are at least at a minimum amount.
 	 */
-	for (i = 0; i < msm_mdss->num_mdp_paths; i++)
-		icc_set_bw(msm_mdss->mdp_path[i], 0, Bps_to_icc(MIN_IB_BW));
+	for (i = 0; i < msm_mdss->num_mdp_paths; i++) {
+		ret = icc_set_bw(msm_mdss->mdp_path[i], 0, Bps_to_icc(MIN_IB_BW));
+		if (ret)
+			goto err_bw;
+	}
 
-	icc_set_bw(msm_mdss->reg_bus_path, 0,
-		   msm_mdss->reg_bus_bw);
+	ret = icc_set_bw(msm_mdss->reg_bus_path, 0, msm_mdss->reg_bus_bw);
+	if (ret)
+		goto err_bw;
 
 	/*
 	 * TODO:
@@ -255,7 +273,9 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 	ret = clk_bulk_prepare_enable(msm_mdss->num_clocks, msm_mdss->clocks);
 	if (ret) {
 		dev_err(msm_mdss->dev, "clock enable failed, ret:%d\n", ret);
-		return ret;
+		if (icc_set_bw(msm_mdss->reg_bus_path, 0, 0))
+			dev_warn(msm_mdss->dev, "failed to release register-bus bandwidth\n");
+		goto err_bw;
 	}
 
 	/*
@@ -274,6 +294,14 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 	else if (hw_rev >= MDSS_HW_VER(4, 0, 0))
 		msm_mdss_4x_setup_ubwc(msm_mdss);
 	/* else UBWC 1.0 or none, no params to program */
+
+	return 0;
+
+err_bw:
+	while (i--) {
+		if (icc_set_bw(msm_mdss->mdp_path[i], 0, 0))
+			dev_warn(msm_mdss->dev, "failed to release MDP bandwidth on path %d\n", i);
+	}
 
 	return ret;
 }
@@ -300,10 +328,12 @@ static void msm_mdss_destroy(struct msm_mdss *msm_mdss)
 
 	pm_runtime_suspend(msm_mdss->dev);
 	pm_runtime_disable(msm_mdss->dev);
-	irq_domain_remove(msm_mdss->irq_controller.domain);
-	msm_mdss->irq_controller.domain = NULL;
 	irq = platform_get_irq(pdev, 0);
 	irq_set_chained_handler_and_data(irq, NULL, NULL);
+	synchronize_irq(irq);
+	irq_domain_remove(msm_mdss->irq_controller.domain);
+	msm_mdss->irq_controller.domain = NULL;
+	platform_set_drvdata(pdev, NULL);
 }
 
 static int msm_mdss_reset(struct device *dev)
@@ -466,6 +496,58 @@ static const struct dev_pm_ops mdss_pm_ops = {
 	SET_RUNTIME_PM_OPS(mdss_runtime_suspend, mdss_runtime_resume, NULL)
 };
 
+/* Stop firmware DMA before the platform bus can attach a new domain. */
+static int sm7435_mdss_quiesce_splash(struct device *dev)
+{
+	struct device_node *child;
+	struct resource res;
+	void __iomem *base;
+	unsigned int i;
+	int ret = 0;
+
+	if (!IS_ENABLED(CONFIG_DRM_MSM_DPU) ||
+	    !of_device_is_compatible(dev->of_node, "qcom,sm7435-mdss"))
+		return 0;
+
+	child = of_get_compatible_child(dev->of_node, "qcom,sm7435-dpu");
+	if (!child)
+		return 0;
+	if (!of_device_is_available(child) || !of_property_present(child, "iommus"))
+		goto put_node;
+
+	ret = of_address_to_resource(child, 0, &res);
+	if (ret)
+		goto put_node;
+
+	base = ioremap(res.start, resource_size(&res));
+	if (!base) {
+		ret = -ENOMEM;
+		goto put_node;
+	}
+
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret < 0)
+		goto unmap;
+
+	for (i = 0; i < dpu_sm7435_cfg.intf_count; i++) {
+		const struct dpu_intf_cfg *intf = &dpu_sm7435_cfg.intf[i];
+
+		if (intf->type != INTF_DSI)
+			continue;
+		ret = dpu_hw_intf_quiesce_bootloader(dev, intf, base,
+						 resource_size(&res));
+		if (ret)
+			break;
+	}
+	pm_runtime_put_sync(dev);
+
+unmap:
+	iounmap(base);
+put_node:
+	of_node_put(child);
+	return ret;
+}
+
 static int mdss_probe(struct platform_device *pdev)
 {
 	struct msm_mdss *mdss;
@@ -479,6 +561,13 @@ static int mdss_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, mdss);
 
+	ret = sm7435_mdss_quiesce_splash(dev);
+	if (ret) {
+		msm_mdss_destroy(mdss);
+		return dev_err_probe(dev, ret, "failed to stop firmware scanout\n");
+	}
+
+
 	/*
 	 * MDP5/DPU based devices don't have a flat hierarchy. There is a top
 	 * level parent: MDSS, and children: MDP5/DPU, DSI, HDMI, eDP etc.
@@ -488,7 +577,8 @@ static int mdss_probe(struct platform_device *pdev)
 	ret = of_platform_populate(dev->of_node, NULL, NULL, dev);
 	if (ret) {
 		DRM_DEV_ERROR(dev, "failed to populate children devices\n");
-		msm_mdss_destroy(mdss);
+		of_platform_depopulate(dev);
+	msm_mdss_destroy(mdss);
 		return ret;
 	}
 

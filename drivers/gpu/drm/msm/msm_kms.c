@@ -14,6 +14,7 @@
 #include <drm/drm_mode_config.h>
 #include <drm/drm_vblank.h>
 #include <drm/clients/drm_client_setup.h>
+#include <drm/drm_self_refresh_helper.h>
 
 #include "disp/msm_disp_snapshot.h"
 #include "msm_drv.h"
@@ -236,9 +237,14 @@ void msm_drm_kms_uninit(struct device *dev)
 	struct msm_drm_private *priv = platform_get_drvdata(pdev);
 	struct drm_device *ddev = priv->dev;
 	struct msm_kms *kms = priv->kms;
+	struct drm_crtc *crtc;
 	int i;
 
 	BUG_ON(!kms);
+
+	/* Drain delayed self-refresh commits before tearing down KMS. */
+	drm_for_each_crtc(crtc, ddev)
+		drm_self_refresh_helper_cleanup(crtc);
 
 	/* We must cancel and cleanup any pending vblank enable/disable
 	 * work before msm_irq_uninstall() to avoid work re-enabling an
@@ -274,7 +280,7 @@ int msm_drm_kms_init(struct device *dev, const struct drm_driver *drv)
 	struct drm_crtc *crtc;
 	int ret;
 
-	/* the fw fb could be anywhere in memory */
+	/* The firmware framebuffer may occupy any aperture. */
 	ret = aperture_remove_all_conflicting_devices(drv->name);
 	if (ret)
 		return ret;

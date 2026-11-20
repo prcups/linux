@@ -161,6 +161,7 @@ struct msm_dsi_host {
 	/* DSI v2 TX buffer */
 	void *tx_buf;
 	dma_addr_t tx_buf_paddr;
+	u64 tx_gem_iova;
 
 	int tx_size;
 
@@ -226,7 +227,7 @@ MODULE_PARM_DESC(portov_dsi_mapping, "Sample portov DSI software IOVA mapping");
 static bool portov_dsi_verbose;
 module_param(portov_dsi_verbose, bool, 0644);
 
-static bool portov_defer_video;
+static bool portov_defer_video = true;
 module_param(portov_defer_video, bool, 0644);
 MODULE_PARM_DESC(portov_defer_video, "Defer portov video until panel initialization succeeds");
 
@@ -1350,17 +1351,18 @@ int dsi_tx_buf_alloc_6g(struct msm_dsi_host *msm_host, int size)
 {
 	struct drm_device *dev = msm_host->dev;
 	struct msm_drm_private *priv = dev->dev_private;
-	uint64_t iova;
 	u8 *data;
 
 	msm_host->vm = drm_gpuvm_get(priv->kms->vm);
 
 	data = msm_gem_kernel_new(dev, size, MSM_BO_WC,
 					msm_host->vm,
-					&msm_host->tx_gem_obj, &iova);
+					&msm_host->tx_gem_obj, &msm_host->tx_gem_iova);
 
 	if (IS_ERR(data)) {
 		msm_host->tx_gem_obj = NULL;
+		drm_gpuvm_put(msm_host->vm);
+		msm_host->vm = NULL;
 		return PTR_ERR(data);
 	}
 
@@ -1527,14 +1529,11 @@ static int dsi_long_read_resp(u8 *buf, const struct mipi_dsi_msg *msg)
 
 int dsi_dma_base_get_6g(struct msm_dsi_host *msm_host, uint64_t *dma_base)
 {
-	struct drm_device *dev = msm_host->dev;
-	struct msm_drm_private *priv = dev->dev_private;
-
-	if (!dma_base)
+	if (!dma_base || !msm_host->tx_gem_obj)
 		return -EINVAL;
 
-	return msm_gem_get_and_pin_iova(msm_host->tx_gem_obj,
-				priv->kms->vm, dma_base);
+	*dma_base = msm_host->tx_gem_iova;
+	return 0;
 }
 
 int dsi_dma_base_get_v2(struct msm_dsi_host *msm_host, uint64_t *dma_base)
@@ -1546,7 +1545,7 @@ int dsi_dma_base_get_v2(struct msm_dsi_host *msm_host, uint64_t *dma_base)
 	return 0;
 }
 
-/* The command BO is pinned by dma_base_get for the duration of this sample. */
+/* The command BO stays pinned from allocation until DSI teardown. */
 static void portov_dsi_mapping_sample(struct msm_dsi_host *host,
 				      const char *where, u64 iova)
 {
@@ -2694,6 +2693,7 @@ int msm_dsi_host_enable(struct mipi_dsi_host *host)
 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
 
 	if (msm_host->portov_diag && READ_ONCE(portov_defer_video) &&
+	    of_machine_is_compatible("motorola,portov") &&
 	    (msm_host->mode_flags & MIPI_DSI_MODE_VIDEO)) {
 		u32 ctrl = dsi_read(msm_host, REG_DSI_CTRL);
 

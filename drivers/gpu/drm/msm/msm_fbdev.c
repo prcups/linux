@@ -43,11 +43,14 @@ static void msm_fbdev_fb_destroy(struct fb_info *info)
 	struct drm_fb_helper *helper = (struct drm_fb_helper *)info->par;
 	struct drm_gem_object *bo = msm_framebuffer_bo(helper->fb, 0);
 
+	struct msm_drm_private *priv = helper->dev->dev_private;
+
 	DBG();
 
 	drm_fb_helper_fini(helper);
 
 	msm_gem_put_vaddr(bo);
+	msm_gem_unpin_iova(bo, priv->kms->vm);
 
 	drm_client_buffer_delete(helper->buffer);
 	drm_client_release(&helper->client);

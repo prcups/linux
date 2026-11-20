@@ -282,16 +282,22 @@ static void dpu_hw_intf_enable_timing_engine(
 	DPU_REG_WRITE(c, INTF_TIMING_ENGINE_EN, enable != 0);
 }
 
-int dpu_hw_intf_quiesce_bootloader(struct drm_device *dev,
+int dpu_hw_intf_quiesce_bootloader(struct device *dev,
 				 const struct dpu_intf_cfg *cfg,
-				 void __iomem *addr)
+				 void __iomem *addr, resource_size_t size)
 {
-	struct dpu_hw_blk_reg_map c = { .blk_addr = addr + cfg->base };
-	u32 timing = DPU_REG_READ(&c, INTF_TIMING_ENGINE_EN);
-	u32 status = DPU_REG_READ(&c, INTF_STATUS);
+	struct dpu_hw_blk_reg_map c;
+	u32 timing, status;
 	int ret;
 
-	drm_info(dev, "PORTOV_SPLASH: intf=%u base=%#x timing=%08x status=%08x before\n",
+	if (cfg->base > size || size - cfg->base < INTF_STATUS + sizeof(u32))
+		return -EINVAL;
+
+	c = (struct dpu_hw_blk_reg_map){ .blk_addr = addr + cfg->base };
+	timing = DPU_REG_READ(&c, INTF_TIMING_ENGINE_EN);
+	status = DPU_REG_READ(&c, INTF_STATUS);
+
+	dev_info(dev, "PORTOV_SPLASH: intf=%u base=%#x timing=%08x status=%08x before\n",
 		 cfg->id, cfg->base, timing, status);
 	if (!(timing & BIT(0)) && !(status & BIT(0)))
 		return 0;
@@ -299,7 +305,7 @@ int dpu_hw_intf_quiesce_bootloader(struct drm_device *dev,
 	DPU_REG_WRITE(&c, INTF_TIMING_ENGINE_EN, 0);
 	ret = readl_poll_timeout(c.blk_addr + INTF_STATUS, status,
 				!(status & BIT(0)), 100, 50000);
-	drm_info(dev, "PORTOV_SPLASH: intf=%u timing=%08x status=%08x stop_ret=%d\n",
+	dev_info(dev, "PORTOV_SPLASH: intf=%u timing=%08x status=%08x stop_ret=%d\n",
 		 cfg->id, DPU_REG_READ(&c, INTF_TIMING_ENGINE_EN), status, ret);
 	return ret;
 }

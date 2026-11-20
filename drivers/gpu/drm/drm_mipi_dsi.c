@@ -414,7 +414,9 @@ static void devm_mipi_dsi_detach(void *arg)
 {
 	struct mipi_dsi_device *dsi = arg;
 
-	mipi_dsi_detach(dsi);
+	/* Host removal may detach the device before releasing its devres. */
+	if (dsi->attached)
+		mipi_dsi_detach(dsi);
 }
 
 /**

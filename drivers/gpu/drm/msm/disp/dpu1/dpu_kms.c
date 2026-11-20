@@ -68,10 +68,6 @@ MODULE_PARM_DESC(portov_mmu_hold, "SM7435 MMU checkpoint to hold (1..4, 0 disabl
 static unsigned int portov_mmu_stage;
 module_param(portov_mmu_stage, uint, 0444);
 
-static bool portov_quiesce_splash;
-module_param(portov_quiesce_splash, bool, 0644);
-MODULE_PARM_DESC(portov_quiesce_splash, "Stop firmware DSI timing before IOMMU handoff");
-
 static void portov_mmu_checkpoint(struct dpu_kms *dpu_kms, unsigned int stage)
 {
 	struct device *dev = &dpu_kms->pdev->dev;
@@ -1147,67 +1143,8 @@ static void _dpu_kms_mmu_destroy(struct dpu_kms *dpu_kms)
 static int _dpu_kms_mmu_init(struct dpu_kms *dpu_kms)
 {
 	struct drm_gpuvm *vm;
-	struct device *dev = &dpu_kms->pdev->dev;
-	struct iommu_fwspec *fwspec;
-	struct of_phandle_args args;
-	u32 fwid;
-	int ret;
-
-	dev_info(dev, "PORTOV_DPU_IOMMU: mapped=%u start\n",
-		 device_iommu_mapped(dev));
-	if (!device_iommu_mapped(dev)) {
-		fwspec = dev_iommu_fwspec_get(dev);
-		dev_info(dev, "PORTOV_DPU_IOMMU: fwspec=%px\n", fwspec);
-		if (!fwspec) {
-			dev_info(dev, "PORTOV_DPU_IOMMU: parse phandle start\n");
-			ret = of_parse_phandle_with_args(dev->of_node,
-							 "portov,iommus",
-							 "#iommu-cells", 0,
-							 &args);
-			if (ret)
-				return ret;
-			dev_info(dev, "PORTOV_DPU_IOMMU: parse phandle complete\n");
-			if (args.args_count != 2) {
-				ret = -EINVAL;
-			} else {
-				dev_info(dev, "PORTOV_DPU_IOMMU: fwspec init start\n");
-				ret = iommu_fwspec_init(
-					dev, of_fwnode_handle(args.np));
-				dev_info(dev, "PORTOV_DPU_IOMMU: fwspec init returned %d\n",
-					 ret);
-			}
-			of_node_put(args.np);
-			if (ret)
-				return ret;
-
-			fwid = FIELD_PREP(GENMASK(31, 16), args.args[1]) |
-			       FIELD_PREP(GENMASK(15, 0), args.args[0]);
-			dev_info(dev, "PORTOV_DPU_IOMMU: add id 0x%x start\n",
-				 fwid);
-			ret = iommu_fwspec_add_ids(dev, &fwid, 1);
-			dev_info(dev, "PORTOV_DPU_IOMMU: add id returned %d\n",
-				 ret);
-			if (ret)
-				return ret;
-		}
-
-		portov_mmu_checkpoint(dpu_kms, 2);
-		dev_info(dev, "PORTOV_DPU_IOMMU: probe device start\n");
-		ret = iommu_probe_device(dev);
-		dev_info(dev, "PORTOV_DPU_IOMMU: probe device returned %d\n",
-			 ret);
-		if (ret) {
-			dev_err(dev, "PORTOV_DPU_IOMMU: attach failed: %d\n",
-				ret);
-			return ret;
-		}
-		dev_info(dev, "PORTOV_DPU_IOMMU: attached on bind\n");
-	}
-
 	portov_mmu_checkpoint(dpu_kms, 3);
-	dev_info(dev, "PORTOV_DPU_IOMMU: create VM start\n");
 	vm = msm_kms_init_vm(dpu_kms->dev, dpu_kms->dev->dev->parent);
-	dev_info(dev, "PORTOV_DPU_IOMMU: create VM returned %p\n", vm);
 	if (IS_ERR(vm))
 		return PTR_ERR(vm);
 
@@ -1309,20 +1246,6 @@ static int dpu_kms_hw_init(struct msm_kms *kms)
 	 * clocks, regulators, GDSC/MMAGIC, ioremap the register ranges etc
 	 */
 	portov_mmu_checkpoint(dpu_kms, 1);
-	if (portov && READ_ONCE(portov_quiesce_splash)) {
-		unsigned int i;
-
-		for (i = 0; i < dpu_kms->catalog->intf_count; i++) {
-			const struct dpu_intf_cfg *intf = &dpu_kms->catalog->intf[i];
-
-			if (intf->type != INTF_DSI ||
-			    intf->controller_id != MSM_DSI_CONTROLLER_0)
-				continue;
-			rc = dpu_hw_intf_quiesce_bootloader(dev, intf, dpu_kms->mmio);
-			if (rc)
-				goto err_pm_put;
-		}
-	}
 	rc = _dpu_kms_mmu_init(dpu_kms);
 	if (rc) {
 		DPU_ERROR("dpu_kms_mmu_init failed: %d\n", rc);

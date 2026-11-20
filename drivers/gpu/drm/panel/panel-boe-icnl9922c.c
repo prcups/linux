@@ -40,7 +40,7 @@ struct icnl9922c {
  * deferred until the initramfs shell is available, then clear this parameter
  * and manually trigger the probe so the USB log survives the panel handoff.
  */
-static bool hold_probe = true;
+static bool hold_probe;
 module_param(hold_probe, bool, 0644);
 MODULE_PARM_DESC(hold_probe, "Keep the ICNL9922C panel probe deferred");
 
