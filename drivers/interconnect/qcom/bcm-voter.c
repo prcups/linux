@@ -273,7 +273,7 @@ EXPORT_SYMBOL_GPL(qcom_icc_bcm_voter_add);
  *
  * Returns 0 on success, or an appropriate error code otherwise.
  */
-int qcom_icc_bcm_voter_commit(struct bcm_voter *voter)
+static int bcm_voter_commit_locked(struct bcm_voter *voter)
 {
 	struct qcom_icc_bcm *bcm;
 	struct qcom_icc_bcm *bcm_tmp;
@@ -281,15 +281,16 @@ int qcom_icc_bcm_voter_commit(struct bcm_voter *voter)
 	struct tcs_cmd cmds[MAX_BCMS];
 	int ret = 0;
 
-	if (!voter)
-		return 0;
-
-	mutex_lock(&voter->lock);
 	list_for_each_entry(bcm, &voter->commit_list, list) {
 		if (bcm->enable_mask)
 			bcm_aggregate_mask(bcm);
 		else
 			bcm_aggregate(bcm);
+		if (bcm->qos_active && !bcm->vote_x[QCOM_ICC_BUCKET_AMC] &&
+		    !bcm->vote_y[QCOM_ICC_BUCKET_AMC]) {
+			bcm->vote_x[QCOM_ICC_BUCKET_AMC] = bcm->enable_mask ?: 1;
+			bcm->vote_y[QCOM_ICC_BUCKET_AMC] = bcm->enable_mask ?: 1;
+		}
 	}
 
 	/*
@@ -362,10 +363,43 @@ out:
 	list_for_each_entry_safe(bcm, bcm_tmp, &voter->commit_list, list)
 		list_del_init(&bcm->list);
 
+	return ret;
+}
+
+int qcom_icc_bcm_voter_commit(struct bcm_voter *voter)
+{
+	int ret;
+
+	if (!voter)
+		return 0;
+
+	mutex_lock(&voter->lock);
+	ret = bcm_voter_commit_locked(voter);
 	mutex_unlock(&voter->lock);
 	return ret;
 }
 EXPORT_SYMBOL_GPL(qcom_icc_bcm_voter_commit);
+
+int qcom_icc_bcm_voter_qos(struct bcm_voter *voter,
+			   struct qcom_icc_bcm * const *bcms, size_t count,
+			   bool enable)
+{
+	size_t i;
+	int ret;
+
+	mutex_lock(&voter->lock);
+	for (i = 0; i < count; i++) {
+		struct qcom_icc_bcm *bcm = bcms[i];
+
+		bcm->qos_active = enable;
+		if (list_empty(&bcm->list))
+			list_add_tail(&bcm->list, &voter->commit_list);
+	}
+	ret = bcm_voter_commit_locked(voter);
+	mutex_unlock(&voter->lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_icc_bcm_voter_qos);
 
 static int qcom_icc_bcm_voter_probe(struct platform_device *pdev)
 {

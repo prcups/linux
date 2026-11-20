@@ -135,6 +135,7 @@ struct qcom_icc_bcm {
 	u32 enable_mask;
 	bool dirty;
 	bool keepalive;
+	bool qos_active; /* protected by the voter lock */
 	struct bcm_db aux_data;
 	struct list_head list;
 	struct list_head ws_list;
@@ -148,12 +149,15 @@ struct qcom_icc_fabric {
 };
 
 struct qcom_icc_desc {
+	struct qcom_icc_bcm * const *qos_bcms;
+	size_t num_qos_bcms;
 	const struct regmap_config *config;
 	struct qcom_icc_node * const *nodes;
 	size_t num_nodes;
 	struct qcom_icc_bcm * const *bcms;
 	size_t num_bcms;
 	bool qos_requires_clocks;
+	bool qos_verify;
 };
 
 int qcom_icc_aggregate(struct icc_node *node, u32 tag, u32 avg_bw,

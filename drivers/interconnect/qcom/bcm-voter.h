@@ -14,6 +14,9 @@
 
 struct bcm_voter *of_bcm_voter_get(struct device *dev, const char *name);
 void qcom_icc_bcm_voter_add(struct bcm_voter *voter, struct qcom_icc_bcm *bcm);
+int qcom_icc_bcm_voter_qos(struct bcm_voter *voter,
+			   struct qcom_icc_bcm * const *bcms, size_t count,
+			   bool enable);
 int qcom_icc_bcm_voter_commit(struct bcm_voter *voter);
 
 #endif

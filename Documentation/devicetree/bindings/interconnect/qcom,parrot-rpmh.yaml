@@ -90,8 +90,10 @@ allOf:
     then:
       properties:
         clocks:
+          minItems: 1
           items:
             - description: SDCC2 AHB clock
+            - description: IPA RPMh BCM clock
 
   - if:
       properties:

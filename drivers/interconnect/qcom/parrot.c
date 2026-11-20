@@ -21,10 +21,9 @@
 #include "icc-rpmh.h"
 
 /*
- * Probe-time QoS programming is intentionally left disabled.  The NOC
- * register banks are firmware-owned during the initial Linux handoff;
- * bandwidth votes through the RPMh BCMs are safe, but rewriting QoS
- * state before a deferred ownership protocol exists resets the device.
+ * QoS register access uses per-provider bus clocks and BCM votes as described
+ * below. Verify the programmed fields before releasing those temporary votes;
+ * consumer bandwidth requests remain managed through the RPMh BCM voters.
  */
 
 static struct qcom_icc_node qhm_qspi;
@@ -1790,8 +1789,18 @@ static struct qcom_icc_node * const aggre1_noc_nodes[] = {
 	[SLAVE_SERVICE_A1NOC] = &srvc_aggre1_noc,
 };
 
+static const struct regmap_config parrot_aggre1_regmap_config = {
+	.reg_bits = 32,
+	.reg_stride = 4,
+	.val_bits = 32,
+	.max_register = 0x1c07c,
+	.fast_io = true,
+};
+
 static const struct qcom_icc_desc parrot_aggre1_noc = {
-	.config = NULL,
+	.config = &parrot_aggre1_regmap_config,
+	.qos_requires_clocks = true,
+	.qos_verify = true,
 	.nodes = aggre1_noc_nodes,
 	.num_nodes = ARRAY_SIZE(aggre1_noc_nodes),
 	.bcms = aggre1_noc_bcms,
@@ -1816,8 +1825,22 @@ static struct qcom_icc_node * const aggre2_noc_nodes[] = {
 	[SLAVE_SERVICE_A2NOC] = &srvc_aggre2_noc,
 };
 
+static const struct regmap_config parrot_aggre2_regmap_config = {
+	.reg_bits = 32,
+	.reg_stride = 4,
+	.val_bits = 32,
+	.max_register = 0x3107c,
+	.fast_io = true,
+};
+
+static struct qcom_icc_bcm * const aggre2_noc_qos_bcms[] = { &bcm_ce0 };
+
 static const struct qcom_icc_desc parrot_aggre2_noc = {
-	.config = NULL,
+	.qos_bcms = aggre2_noc_qos_bcms,
+	.num_qos_bcms = ARRAY_SIZE(aggre2_noc_qos_bcms),
+	.config = &parrot_aggre2_regmap_config,
+	.qos_requires_clocks = true,
+	.qos_verify = true,
 	.nodes = aggre2_noc_nodes,
 	.num_nodes = ARRAY_SIZE(aggre2_noc_nodes),
 	.bcms = aggre2_noc_bcms,
@@ -1960,8 +1983,21 @@ static struct qcom_icc_node * const gem_noc_nodes[] = {
 	[SLAVE_LLCC_DISP] = &qns_llcc_disp,
 };
 
+static const struct regmap_config parrot_gem_noc_regmap_config = {
+	.reg_bits = 32,
+	.reg_stride = 4,
+	.val_bits = 32,
+	.max_register = 0xbb7fc,
+	.fast_io = true,
+};
+
+static struct qcom_icc_bcm * const gem_noc_qos_bcms[] = { &bcm_sh1 };
+
 static const struct qcom_icc_desc parrot_gem_noc = {
-	.config = NULL,
+	.config = &parrot_gem_noc_regmap_config,
+	.qos_bcms = gem_noc_qos_bcms,
+	.num_qos_bcms = ARRAY_SIZE(gem_noc_qos_bcms),
+	.qos_verify = true,
 	.nodes = gem_noc_nodes,
 	.num_nodes = ARRAY_SIZE(gem_noc_nodes),
 	.bcms = gem_noc_bcms,
@@ -2035,8 +2071,23 @@ static struct qcom_icc_node * const mmss_noc_nodes[] = {
 	[SLAVE_MNOC_HF_MEM_NOC_DISP] = &qns_mem_noc_hf_disp,
 };
 
+static const struct regmap_config parrot_mmss_noc_regmap_config = {
+	.reg_bits = 32,
+	.reg_stride = 4,
+	.val_bits = 32,
+	.max_register = 0x1f07c,
+	.fast_io = true,
+};
+
+static struct qcom_icc_bcm * const mmss_noc_qos_bcms[] = {
+	&bcm_mm0, &bcm_mm1,
+};
+
 static const struct qcom_icc_desc parrot_mmss_noc = {
-	.config = NULL,
+	.config = &parrot_mmss_noc_regmap_config,
+	.qos_bcms = mmss_noc_qos_bcms,
+	.num_qos_bcms = ARRAY_SIZE(mmss_noc_qos_bcms),
+	.qos_verify = true,
 	.nodes = mmss_noc_nodes,
 	.num_nodes = ARRAY_SIZE(mmss_noc_nodes),
 	.bcms = mmss_noc_bcms,
@@ -2073,8 +2124,18 @@ static struct qcom_icc_node * const pcie_anoc_nodes[] = {
 	[SLAVE_SERVICE_PCIE_ANOC] = &srvc_pcie_aggre_noc,
 };
 
+static const struct regmap_config parrot_pcie_anoc_regmap_config = {
+	.reg_bits = 32,
+	.reg_stride = 4,
+	.val_bits = 32,
+	.max_register = 0xe27c,
+	.fast_io = true,
+};
+
 static const struct qcom_icc_desc parrot_pcie_anoc = {
-	.config = NULL,
+	.config = &parrot_pcie_anoc_regmap_config,
+	.qos_requires_clocks = true,
+	.qos_verify = true,
 	.nodes = pcie_anoc_nodes,
 	.num_nodes = ARRAY_SIZE(pcie_anoc_nodes),
 	.bcms = pcie_anoc_bcms,
@@ -2103,8 +2164,23 @@ static struct qcom_icc_node * const system_noc_nodes[] = {
 	[SLAVE_SERVICE_SNOC] = &srvc_snoc,
 };
 
+static const struct regmap_config parrot_system_noc_regmap_config = {
+	.reg_bits = 32,
+	.reg_stride = 4,
+	.val_bits = 32,
+	.max_register = 0x1e1fc,
+	.fast_io = true,
+};
+
+static struct qcom_icc_bcm * const system_noc_qos_bcms[] = {
+	&bcm_sn1, &bcm_sn4,
+};
+
 static const struct qcom_icc_desc parrot_system_noc = {
-	.config = NULL,
+	.config = &parrot_system_noc_regmap_config,
+	.qos_bcms = system_noc_qos_bcms,
+	.num_qos_bcms = ARRAY_SIZE(system_noc_qos_bcms),
+	.qos_verify = true,
 	.nodes = system_noc_nodes,
 	.num_nodes = ARRAY_SIZE(system_noc_nodes),
 	.bcms = system_noc_bcms,
