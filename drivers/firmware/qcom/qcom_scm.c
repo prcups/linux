@@ -2525,17 +2525,6 @@ static void qcom_scm_gunyah_wdt_init(struct qcom_scm *scm)
 			return;
 	}
 
-	/* Diagnostic: query status without enabling, disabling or pinging. */
-	{
-		struct arm_smccc_res res;
-		u32 fn = ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL, ARM_SMCCC_SMC_32,
-					  ARM_SMCCC_OWNER_VENDOR_HYP, 0x0006);
-
-		arm_smccc_1_1_smc(fn, 0, 0, &res);
-		dev_info(scm->dev, "Gunyah watchdog STATUS: a0=%ld a1=%#lx a2=%#lx a3=%#lx\n",
-			 (long)res.a0, res.a1, res.a2, res.a3);
-	}
-
 	gunyah_wdt_dev = platform_device_register_simple("gunyah-wdt", -1,
 							 NULL, 0);
 	if (IS_ERR(gunyah_wdt_dev)) {
