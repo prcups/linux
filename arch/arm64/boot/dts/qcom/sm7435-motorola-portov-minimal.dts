@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/* Diagnostic dependency isolation; not an upstream board description. */
+#include "sm7435-motorola-portov.dts"
+
+&mdss {
+	status = "disabled";
+};
+
+&dispcc {
+	status = "disabled";
+};
+
+&gpu {
+	status = "disabled";
+};
+
+&gmu {
+	status = "disabled";
+};
+
+&adreno_smmu {
+	status = "disabled";
+};
+
+&gpucc {
+	status = "disabled";
+};
+
+&qupv3_1 {
+	status = "disabled";
+};
+
+&remoteproc_adsp {
+	status = "disabled";
+};
+
+&remoteproc_cdsp {
+	status = "disabled";
+};
+
+&remoteproc_mpss {
+	status = "disabled";
+};
+
+&remoteproc_wpss {
+	status = "disabled";
+};
+
+&pmic_glink {
+	status = "disabled";
+};
+
+/* Keep firmware scanout memory reserved without publishing a Linux consumer. */
+&{/chosen/framebuffer@b8000000} {
+	status = "disabled";
+	display = <&mdss>;
+};
+
+/* The masked ID bits differ, but the selected stream set is unchanged. */
+&apps_smmu {
+	qcom,reclaim-smrs = <0x80 0x0>, <0xc02 0x402>, <0x20 0x0>;
+};

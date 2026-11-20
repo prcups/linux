@@ -23,6 +23,7 @@
  */
 
 #include <asm/cacheflush.h>
+#include <asm/memory.h>
 #include <linux/console.h>
 #include <linux/font.h>
 #include <linux/init.h>
@@ -220,6 +221,10 @@ static int __init portov_diag_console(void)
 	 * already covered by the linear map; ioremap() would be refused and
 	 * memremap(MEMREMAP_WC) has no mapping to hand out for System RAM.
 	 */
+	if (!pfn_is_map_memory(__phys_to_pfn(PORTOV_FB_PHYS))) {
+		pr_info("portov-diag-console: splash is not in the linear map\n");
+		return 0;
+	}
 	portov_fb = (u32 *)phys_to_virt(PORTOV_FB_PHYS);
 
 	portov_font = find_font("VGA8x16");
