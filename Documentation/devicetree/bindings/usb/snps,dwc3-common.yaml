@@ -29,6 +29,7 @@ allOf:
 
 properties:
   extcon:
+    $ref: /schemas/types.yaml#/definitions/phandle-array
     maxItems: 1
     deprecated: true
 

@@ -80,6 +80,7 @@ struct dwc3_qcom {
 
 	enum usb_dr_mode	mode;
 	bool			is_suspended;
+	bool			select_utmi_as_pipe;
 	bool			pm_suspended;
 	struct icc_path		*icc_path_ddr;
 	struct icc_path		*icc_path_apps;
@@ -369,29 +370,46 @@ static int dwc3_qcom_suspend(struct dwc3_qcom *qcom, bool wakeup)
 	return 0;
 }
 
-static void dwc3_qcom_trace_clks(struct dwc3_qcom *qcom);
+
+
+static void dwc3_qcom_select_utmi_clk(struct dwc3_qcom *qcom);
 
 static int dwc3_qcom_resume(struct dwc3_qcom *qcom, bool wakeup)
 {
+	bool wake_irqs;
 	int ret;
 	int i;
 
 	if (!qcom->is_suspended)
 		return 0;
 
-	if (dwc3_qcom_is_host(qcom) && wakeup)
+	wake_irqs = dwc3_qcom_is_host(qcom) && wakeup;
+	if (wake_irqs)
 		dwc3_qcom_disable_interrupts(qcom);
 
 	ret = clk_bulk_prepare_enable(qcom->num_clocks, qcom->clks);
 	if (ret < 0) {
-		pr_err("portov-usb-clk: bulk enable failed: %d\n", ret);
-		return ret;
+		dev_err(qcom->dev, "clock bulk enable failed: %d\n", ret);
+		goto restore_wake_irqs;
 	}
-	dwc3_qcom_trace_clks(qcom);
 
 	ret = dwc3_qcom_interconnect_enable(qcom);
-	if (ret)
-		dev_warn(qcom->dev, "failed to enable interconnect: %d\n", ret);
+	if (ret) {
+		dev_err(qcom->dev, "failed to enable interconnect: %d\n", ret);
+		clk_bulk_disable_unprepare(qcom->num_clocks, qcom->clks);
+		goto restore_wake_irqs;
+	}
+
+	/* A powered-off wrapper may lose its probe-time PIPE selection. */
+	if (qcom->select_utmi_as_pipe) {
+		u32 mask = PIPE_UTMI_CLK_SEL | PIPE3_PHYSTATUS_SW | PIPE_UTMI_CLK_DIS;
+		u32 cfg = readl(qcom->qscratch_base + QSCRATCH_GENERAL_CFG);
+
+		if ((cfg & mask) != (PIPE_UTMI_CLK_SEL | PIPE3_PHYSTATUS_SW)) {
+			dev_info(qcom->dev, "restoring UTMI PIPE selection (cfg=%#x)\n", cfg);
+			dwc3_qcom_select_utmi_clk(qcom);
+		}
+	}
 
 	/* Clear existing events from PHY related to L2 in/out */
 	for (i = 0; i < qcom->num_ports; i++) {
@@ -403,6 +421,12 @@ static int dwc3_qcom_resume(struct dwc3_qcom *qcom, bool wakeup)
 	qcom->is_suspended = false;
 
 	return 0;
+
+restore_wake_irqs:
+	if (wake_irqs)
+		dwc3_qcom_enable_interrupts(qcom);
+
+	return ret;
 }
 
 static irqreturn_t qcom_dwc3_resume_irq(int irq, void *data)
@@ -612,17 +636,6 @@ static struct dwc3_glue_ops dwc3_qcom_glue_ops = {
 	.pre_run_stop	= dwc3_qcom_run_stop_notifier,
 };
 
-static void dwc3_qcom_trace_clks(struct dwc3_qcom *qcom)
-{
-	int i;
-
-	pr_emerg("portov-usb-clk: bulk enable ok (%d clocks)\n",
-		 qcom->num_clocks);
-	for (i = 0; i < qcom->num_clocks; i++)
-		pr_emerg("portov-usb-clk: %s rate=%lu\n", qcom->clks[i].id,
-			 clk_get_rate(qcom->clks[i].clk));
-}
-
 static int dwc3_qcom_probe(struct platform_device *pdev)
 {
 	struct dwc3_probe_data	probe_data = {};
@@ -631,7 +644,6 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	struct resource		res;
 	struct resource		*r;
 	int			ret;
-	bool			ignore_pipe_clk;
 	bool			wakeup_source;
 
 	qcom = devm_kzalloc(&pdev->dev, sizeof(*qcom), GFP_KERNEL);
@@ -667,10 +679,9 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 
 	ret = clk_bulk_prepare_enable(qcom->num_clocks, qcom->clks);
 	if (ret < 0) {
-		pr_err("portov-usb-clk: bulk enable failed: %d\n", ret);
+		dev_err(qcom->dev, "clock bulk enable failed: %d\n", ret);
 		return ret;
 	}
-	dwc3_qcom_trace_clks(qcom);
 
 	r = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	if (!r) {
@@ -697,9 +708,9 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	 * Disable pipe_clk requirement if specified. Used when dwc3
 	 * operates without SSPHY and only HS/FS/LS modes are supported.
 	 */
-	ignore_pipe_clk = device_property_read_bool(dev,
+	qcom->select_utmi_as_pipe = device_property_read_bool(dev,
 				"qcom,select-utmi-as-pipe-clk");
-	if (ignore_pipe_clk)
+	if (qcom->select_utmi_as_pipe)
 		dwc3_qcom_select_utmi_clk(qcom);
 
 	qcom->mode = usb_get_dr_mode(dev);

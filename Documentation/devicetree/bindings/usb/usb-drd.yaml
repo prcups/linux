@@ -49,6 +49,7 @@ properties:
     type: boolean
 
   usb-role-switch:
+    type: boolean
     description:
       Indicates that the device is capable of assigning the USB data role
       (USB host or USB device) for a given USB connector, such as Type-C,

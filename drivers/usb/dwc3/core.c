@@ -2619,7 +2619,7 @@ static int dwc3_suspend_common(struct dwc3 *dwc, pm_message_t msg)
 
 static int dwc3_resume_common(struct dwc3 *dwc, pm_message_t msg)
 {
-	int		ret;
+	int		ret = 0;
 	u32		reg;
 	int		i;
 
@@ -2630,7 +2630,7 @@ static int dwc3_resume_common(struct dwc3 *dwc, pm_message_t msg)
 			return ret;
 
 		dwc3_set_prtcap(dwc, DWC3_GCTL_PRTCAP_DEVICE, true);
-		dwc3_gadget_resume(dwc);
+		ret = dwc3_gadget_resume(dwc);
 		break;
 	case DWC3_GCTL_PRTCAP_HOST:
 		if (!PMSG_IS_AUTO(msg) &&
@@ -2673,7 +2673,7 @@ static int dwc3_resume_common(struct dwc3 *dwc, pm_message_t msg)
 		if (dwc->current_otg_role == DWC3_OTG_ROLE_HOST) {
 			dwc3_otg_host_init(dwc);
 		} else if (dwc->current_otg_role == DWC3_OTG_ROLE_DEVICE) {
-			dwc3_gadget_resume(dwc);
+			ret = dwc3_gadget_resume(dwc);
 		}
 
 		break;
@@ -2687,7 +2687,10 @@ static int dwc3_resume_common(struct dwc3 *dwc, pm_message_t msg)
 		dwc3_enable_susphy(dwc, dwc->susphy_state);
 	}
 
-	return 0;
+	if (ret)
+		dev_err(dwc->dev, "gadget resume failed: %d\n", ret);
+
+	return ret;
 }
 
 static int dwc3_runtime_checks(struct dwc3 *dwc)
