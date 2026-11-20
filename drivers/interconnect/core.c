@@ -767,7 +767,8 @@ EXPORT_SYMBOL_GPL(icc_set_bw);
 
 static int __icc_enable(struct icc_path *path, bool enable)
 {
-	int i;
+	bool was_enabled;
+	int i, ret;
 
 	if (!path)
 		return 0;
@@ -775,15 +776,29 @@ static int __icc_enable(struct icc_path *path, bool enable)
 	if (WARN_ON(IS_ERR(path) || !path->num_nodes))
 		return -EINVAL;
 
-	mutex_lock(&icc_lock);
+	mutex_lock(&icc_bw_lock);
+	was_enabled = path->reqs[0].enabled;
 
-	for (i = 0; i < path->num_nodes; i++)
+	for (i = 0; i < path->num_nodes; i++) {
 		path->reqs[i].enabled = enable;
+		aggregate_requests(path->reqs[i].node);
+		trace_icc_set_bw(path, path->reqs[i].node, i,
+				 path->reqs[i].avg_bw, path->reqs[i].peak_bw);
+	}
 
-	mutex_unlock(&icc_lock);
+	ret = apply_constraints(path);
+	if (ret) {
+		for (i = 0; i < path->num_nodes; i++) {
+			path->reqs[i].enabled = was_enabled;
+			aggregate_requests(path->reqs[i].node);
+		}
+		apply_constraints(path);
+	}
 
-	return icc_set_bw(path, path->reqs[0].avg_bw,
-			  path->reqs[0].peak_bw);
+	mutex_unlock(&icc_bw_lock);
+	trace_icc_set_bw_end(path, ret);
+
+	return ret;
 }
 
 int icc_enable(struct icc_path *path)

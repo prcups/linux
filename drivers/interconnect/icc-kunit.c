@@ -52,6 +52,10 @@ struct icc_test_priv {
 	struct icc_provider provider;
 	struct platform_device *pdev;
 	struct icc_node *nodes[NODE_MAX];
+	struct icc_node *fail_dst;
+	unsigned int failures;
+	u32 applied_avg[NODE_MAX];
+	u32 applied_peak[NODE_MAX];
 };
 
 static struct icc_node *get_node(struct icc_test_priv *priv, int id)
@@ -65,6 +69,23 @@ static struct icc_node *get_node(struct icc_test_priv *priv, int id)
 
 static int icc_test_set(struct icc_node *src, struct icc_node *dst)
 {
+	struct icc_test_priv *priv = dst->provider->data;
+	int i;
+
+	if (priv->fail_dst == dst) {
+		priv->fail_dst = NULL;
+		priv->failures++;
+		return -EIO;
+	}
+
+	for (i = 0; i < NODE_MAX; i++) {
+		if (priv->nodes[i] == dst) {
+			priv->applied_avg[i] = dst->avg_bw;
+			priv->applied_peak[i] = dst->peak_bw;
+			break;
+		}
+	}
+
 	return 0;
 }
 
@@ -302,9 +323,73 @@ static void icc_test_bulk_ops(struct kunit *test)
 	icc_test_destroy_path(test, bulk[1].path);
 }
 
+static void icc_test_set_bw_rollback(struct kunit *test)
+{
+	struct icc_test_priv *priv = test->priv;
+	struct icc_node *nodes[] = {
+		get_node(priv, NODE_CPU), get_node(priv, NODE_BUS),
+		get_node(priv, NODE_DDR),
+	};
+	struct icc_path *path = icc_test_create_path(test, nodes, ARRAY_SIZE(nodes));
+	int i;
+
+	KUNIT_EXPECT_EQ(test, icc_enable(path), 0);
+	KUNIT_EXPECT_EQ(test, icc_set_bw(path, 1000, 2000), 0);
+	priv->fail_dst = nodes[2];
+	KUNIT_EXPECT_EQ(test, icc_set_bw(path, 3000, 4000), -EIO);
+	KUNIT_EXPECT_EQ(test, priv->failures, 1U);
+
+	for (i = 0; i < ARRAY_SIZE(nodes); i++) {
+		KUNIT_EXPECT_EQ(test, path->reqs[i].avg_bw, 1000U);
+		KUNIT_EXPECT_EQ(test, path->reqs[i].peak_bw, 2000U);
+		KUNIT_EXPECT_EQ(test, nodes[i]->avg_bw, 1000U);
+		KUNIT_EXPECT_EQ(test, nodes[i]->peak_bw, 2000U);
+	}
+	KUNIT_EXPECT_EQ(test, priv->applied_avg[NODE_BUS], 1000U);
+	KUNIT_EXPECT_EQ(test, priv->applied_peak[NODE_BUS], 2000U);
+	KUNIT_EXPECT_EQ(test, priv->applied_avg[NODE_DDR], 1000U);
+	KUNIT_EXPECT_EQ(test, priv->applied_peak[NODE_DDR], 2000U);
+	KUNIT_EXPECT_EQ(test, icc_set_bw(path, 3000, 4000), 0);
+	KUNIT_EXPECT_EQ(test, priv->applied_peak[NODE_DDR], 4000U);
+
+	icc_disable(path);
+	icc_test_destroy_path(test, path);
+}
+
+static void icc_test_enable_rollback(struct kunit *test)
+{
+	struct icc_test_priv *priv = test->priv;
+	struct icc_node *nodes[] = { get_node(priv, NODE_BUS), get_node(priv, NODE_DDR) };
+	struct icc_path *path = icc_test_create_path(test, nodes, ARRAY_SIZE(nodes));
+	int i;
+
+	KUNIT_EXPECT_EQ(test, icc_set_bw(path, 1000, 2000), 0);
+	priv->fail_dst = nodes[1];
+	KUNIT_EXPECT_EQ(test, icc_enable(path), -EIO);
+	for (i = 0; i < ARRAY_SIZE(nodes); i++) {
+		KUNIT_EXPECT_FALSE(test, path->reqs[i].enabled);
+		KUNIT_EXPECT_EQ(test, nodes[i]->peak_bw, 0U);
+	}
+	KUNIT_EXPECT_EQ(test, priv->applied_peak[NODE_DDR], 0U);
+
+	KUNIT_EXPECT_EQ(test, icc_enable(path), 0);
+	priv->fail_dst = nodes[1];
+	KUNIT_EXPECT_EQ(test, icc_disable(path), -EIO);
+	for (i = 0; i < ARRAY_SIZE(nodes); i++) {
+		KUNIT_EXPECT_TRUE(test, path->reqs[i].enabled);
+		KUNIT_EXPECT_EQ(test, nodes[i]->peak_bw, 2000U);
+	}
+	KUNIT_EXPECT_EQ(test, priv->applied_peak[NODE_DDR], 2000U);
+	KUNIT_EXPECT_EQ(test, priv->failures, 2U);
+	KUNIT_EXPECT_EQ(test, icc_disable(path), 0);
+	icc_test_destroy_path(test, path);
+}
+
 static struct kunit_case icc_test_cases[] = {
 	KUNIT_CASE(icc_test_topology_integrity),
 	KUNIT_CASE(icc_test_set_bw),
+	KUNIT_CASE(icc_test_set_bw_rollback),
+	KUNIT_CASE(icc_test_enable_rollback),
 	KUNIT_CASE(icc_test_aggregation),
 	KUNIT_CASE(icc_test_bulk_ops),
 	{}
