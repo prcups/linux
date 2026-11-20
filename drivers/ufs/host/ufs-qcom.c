@@ -1380,6 +1380,12 @@ static void ufs_qcom_parse_gear_limits(struct ufs_hba *hba)
 	u32 hs_gear_old = host_params->hs_tx_gear;
 
 	ufshcd_parse_gear_limits(hba, host_params);
+	/* The SM7435 QMP PHY supports up to HS-G3. */
+	if (of_device_is_compatible(hba->dev->of_node, "qcom,sm7435-ufshc")) {
+		host_params->hs_tx_gear = min_t(u32, host_params->hs_tx_gear, UFS_HS_G3);
+		host_params->hs_rx_gear = min_t(u32, host_params->hs_rx_gear, UFS_HS_G3);
+		host->phy_gear = min_t(u32, host->phy_gear, UFS_HS_G3);
+	}
 	if (host_params->hs_tx_gear != hs_gear_old) {
 		host->phy_gear = host_params->hs_tx_gear;
 	}
@@ -1455,7 +1461,10 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 	switch (status) {
 	case PRE_CHANGE:
 		if (on) {
-			ufs_qcom_icc_update_bw(host);
+			err = ufs_qcom_icc_update_bw(host);
+			if (err)
+				return err;
+
 			if (ufs_qcom_is_link_hibern8(hba)) {
 				err = ufs_qcom_enable_lane_clks(host);
 				if (err) {
