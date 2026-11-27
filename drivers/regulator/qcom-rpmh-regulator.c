@@ -1599,12 +1599,6 @@ static const struct rpmh_vreg_init_data pm6150l_vreg_data[] = {
 	{}
 };
 
-/* Keep the firmware-programmed voltage while voting for enable. */
-static const struct rpmh_vreg_hw_data pm6450_enable_only = {
-	.regulator_type = VRM,
-	.ops = &rpmh_regulator_enable_only_ops,
-};
-
 /* Preserve voltage until the PM6450 voltage models are established. */
 static const struct rpmh_vreg_hw_data pm6450_ldo_30ma_no_voltage = {
 	.regulator_type = VRM,
@@ -1623,19 +1617,19 @@ static const struct rpmh_vreg_hw_data pm6450_ldo_10ma_no_voltage = {
 };
 
 static const struct rpmh_vreg_init_data pm6450_vreg_data[] = {
-	RPMH_VREG("ldo5", LDO, 5, &pm6450_enable_only, NULL),
+	RPMH_VREG("ldo5", LDO, 5, &pm6450_ldo_30ma_no_voltage, NULL),
 	RPMH_VREG("ldo7", LDO, 7, &pmic5_nldo, NULL),
 	RPMH_VREG("ldo13", LDO, 13, &pm6450_ldo_30ma_no_voltage, NULL),
-	RPMH_VREG("ldo16", LDO, 16, &pm6450_enable_only, NULL),
+	RPMH_VREG("ldo16", LDO, 16, &pm6450_ldo_30ma_no_voltage, NULL),
 	RPMH_VREG("ldo19", LDO, 19, &pm6450_ldo_10ma_no_voltage, NULL),
-	RPMH_VREG("ldo23", LDO, 23, &pm6450_enable_only, NULL),
+	RPMH_VREG("ldo23", LDO, 23, &pm6450_ldo_10ma_no_voltage, NULL),
 	/*
 	 * UFS VCC is selected at power-on (2.4 V or 2.96 V) according to
 	 * the storage configuration. Preserve that selection and only vote
 	 * enable and mode; the other entries still need voltage models.
 	 */
 	RPMH_VREG("ldo24", LDO, 24, &pm6450_ldo_10ma_no_voltage, NULL),
-	RPMH_VREG("ldo25", LDO, 25, &pm6450_enable_only, NULL),
+	RPMH_VREG("ldo25", LDO, 25, &pm6450_ldo_10ma_no_voltage, NULL),
 	{},
 };
 

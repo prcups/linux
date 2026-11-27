@@ -392,7 +392,11 @@
 
 		ufs_vdda_phy: ldo5 {
 			regulator-name = "ufs_vdda_phy";
-			regulator-always-on;
+			regulator-boot-on;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
 		};
 
 		usb_ss_vdda_phy: ldo7 {
@@ -416,7 +420,11 @@
 
 		ufs_vdda_pll: ldo16 {
 			regulator-name = "ufs_vdda_pll";
-			regulator-always-on;
+			regulator-boot-on;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
 		};
 
 		ufs_vccq2: ldo19 {
@@ -430,12 +438,20 @@
 
 		usb_hs_1v8: ldo23 {
 			regulator-name = "usb_hs_1v8";
-			regulator-always-on;
+			regulator-boot-on;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
 		};
 
 		usb_hs_3v3: ldo25 {
 			regulator-name = "usb_hs_3v3";
-			regulator-always-on;
+			regulator-boot-on;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
 		};
 
 		ufs_vcc: ldo24 {
