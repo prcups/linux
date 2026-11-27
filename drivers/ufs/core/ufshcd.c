@@ -9705,9 +9705,7 @@ static inline int ufshcd_config_vreg_hpm(struct ufs_hba *hba,
 static int ufshcd_config_vreg(struct device *dev,
 		struct ufs_vreg *vreg, bool on)
 {
-	if (regulator_count_voltages(vreg->reg) <= 0)
-		return 0;
-
+	/* Load votes are independent of voltage programming support. */
 	return ufshcd_config_vreg_load(dev, vreg, on ? vreg->max_uA : 0);
 }
 
