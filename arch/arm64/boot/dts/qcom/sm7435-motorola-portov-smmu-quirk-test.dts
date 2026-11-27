@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/* Exercise compatible-derived SMMU handoff with firmware scanout retained. */
+#include "sm7435-motorola-portov-simplefb-test.dts"
+
+&apps_smmu {
+	/delete-property/ qcom,skip-init;
+	/delete-property/ qcom,handoff-smrs;
+	/delete-property/ qcom,reclaim-smrs;
+	/delete-property/ qcom,num-smr-override;
+	/delete-property/ qcom,num-context-banks-override;
+};
