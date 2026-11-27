@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/* Control candidate using only existing simplefb clocks and power domains. */
+#include "sm7435-motorola-portov-simplefb-test.dts"
+
+&{/chosen/framebuffer@b8000000} {
+	/delete-property/ interconnects;
+	/delete-property/ interconnect-names;
+};
