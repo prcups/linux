@@ -47,7 +47,17 @@ properties:
       - const: core
 
   power-domains:
-    maxItems: 1
+    minItems: 1
+    maxItems: 2
+
+  power-domain-names:
+    items:
+      - const: cx
+      - const: mx
+
+  required-opps:
+    minItems: 1
+    maxItems: 2
 
   interconnects:
     maxItems: 3

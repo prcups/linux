@@ -15,6 +15,7 @@
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
+#include <linux/pm_domain.h>
 #include <linux/reset.h>
 
 #include <linux/soc/qcom/ubwc.h>
@@ -392,12 +393,35 @@ static int mdp5_mdss_parse_clock(struct platform_device *pdev, struct clk_bulk_d
 	return num_clocks;
 }
 
+/* A single domain is attached by the driver core. */
+static int msm_mdss_attach_power_domains(struct device *dev)
+{
+	struct dev_pm_domain_list *pd_list;
+	int count;
+
+	count = of_count_phandle_with_args(dev->of_node, "power-domains",
+					 "#power-domain-cells");
+	if (count < 0 && count != -ENOENT)
+		return count;
+	if (count <= 1)
+		return 0;
+
+	/* Runtime PM links keep every supply domain active with MDSS. */
+	count = devm_pm_domain_attach_list(dev, NULL, &pd_list);
+	return count < 0 ? count : 0;
+}
+
 static struct msm_mdss *msm_mdss_init(struct platform_device *pdev, bool is_mdp5)
 {
 	const struct msm_mdss_data *mdss_data;
 	struct msm_mdss *msm_mdss;
 	int ret;
 	int irq;
+
+	ret = msm_mdss_attach_power_domains(&pdev->dev);
+	if (ret)
+		return ERR_PTR(dev_err_probe(&pdev->dev, ret,
+					    "failed to attach power domains\n"));
 
 	ret = msm_mdss_reset(&pdev->dev);
 	if (ret)

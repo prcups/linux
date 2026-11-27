@@ -4,6 +4,9 @@
 
 &mdss {
 	status = "okay";
+	power-domains = <&rpmhpd RPMHPD_CX>, <&rpmhpd RPMHPD_MX>;
+	power-domain-names = "cx", "mx";
+	required-opps = <&rpmhpd_opp_nom>, <&rpmhpd_opp_nom>;
 };
 
 &dispcc {
@@ -12,6 +15,8 @@
 
 &{/chosen/framebuffer@b8000000} {
 	status = "okay";
+	power-domains = <&rpmhpd RPMHPD_CX>, <&rpmhpd RPMHPD_MX>;
+	required-opps = <&rpmhpd_opp_nom>, <&rpmhpd_opp_nom>;
 };
 
 &apps_smmu {
