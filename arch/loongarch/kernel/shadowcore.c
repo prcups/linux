@@ -13,12 +13,15 @@
 #include <linux/mutex.h>
 #include <linux/iopoll.h>
 #include <linux/kthread.h>
+#include <linux/module.h>
 #include <linux/sched/task.h>
 #include <linux/topology.h>
 #include <linux/sched/isolation.h>
 #include <linux/unaligned.h>
 #include <linux/freezer.h>
 #include <linux/interrupt.h>
+#include <linux/hrtimer.h>
+#include <linux/cpuhotplug.h>
 #include <asm/bootinfo.h>
 #include <asm/smp.h>
 #include <asm/shadowcore.h>
@@ -57,6 +60,16 @@
 #define SC_STATE_ON        1
 #define SC_TIMEOUT_US      5000000
 
+static unsigned int idle_timeout_ms = 30000;
+module_param(idle_timeout_ms, uint, 0444);
+MODULE_PARM_DESC(idle_timeout_ms,
+		 "Offline an idle big CPU after this many milliseconds; 0 disables");
+
+static unsigned int offline_window_ms = 30000;
+module_param(offline_window_ms, uint, 0444);
+MODULE_PARM_DESC(offline_window_ms,
+		 "Wake auto-off CPUs this many milliseconds after the last offline; 0 disables");
+
 enum sc_field { SC_UID, SC_HWID, SC_CORE, SC_ROLE, SC_CAPACITY,
 	       SC_CLUSTER, SC_THREAD };
 
@@ -67,12 +80,28 @@ struct sc_platform {
 	void __iomem *regs;
 	unsigned int manager;
 	struct kthread_worker *worker;
+	struct hrtimer wake_timer;
+	struct kthread_work wake_work;
+	cpumask_t auto_off;
+	spinlock_t state_lock;
 };
 
+struct sc_idle_cpu {
+	struct hrtimer timer;
+	struct kthread_work work;
+	struct sc_platform *sc;
+	unsigned int cpu;
+	bool idle;
+	bool expired;
+};
+
+static DEFINE_PER_CPU(struct sc_idle_cpu, sc_idle_cpus);
 static atomic_t topology_changed = ATOMIC_INIT(0);
 static DEFINE_MUTEX(sc_lock);
 static bool installed;
 static struct sc_platform *sc_live;
+static enum cpuhp_state sc_idle_cpuhp_state = CPUHP_INVALID;
+static bool sc_idle_policy_enabled;
 static int sc_manager_cpu = -1;
 static cpumask_t sc_user_cpus __ro_after_init;
 static bool sc_early_ready __ro_after_init;
@@ -204,6 +233,250 @@ static int sc_cpu_index(struct sc_platform *sc, unsigned int cpu)
 static void __iomem *sc_slot(struct sc_platform *sc, unsigned int index)
 {
 	return sc->regs + SC_SLOT_BASE + SC_SLOT_STRIDE * index;
+}
+
+static bool sc_is_big_cpu(struct sc_platform *sc, unsigned int cpu)
+{
+	int index = sc_cpu_index(sc, cpu);
+
+	return index >= 0 && !sc->field[SC_ROLE][index] &&
+	       cpumask_test_cpu(cpu, &sc_user_cpus);
+}
+
+static bool sc_can_offline(unsigned int cpu)
+{
+	unsigned int other;
+
+	for_each_cpu_and(other, &sc_user_cpus, cpu_online_mask)
+		if (other != cpu)
+			return true;
+	return false;
+}
+
+static void sc_arm_wake_timer(struct sc_platform *sc, unsigned int ms)
+{
+	hrtimer_start(&sc->wake_timer, ms_to_ktime(ms),
+		      HRTIMER_MODE_REL_PINNED_HARD);
+}
+
+static enum hrtimer_restart sc_wake_timer_fn(struct hrtimer *timer)
+{
+	struct sc_platform *sc = container_of(timer, struct sc_platform,
+					      wake_timer);
+
+	if (READ_ONCE(sc_idle_policy_enabled))
+		kthread_queue_work(sc->worker, &sc->wake_work);
+	return HRTIMER_NORESTART;
+}
+
+static void sc_wake_work(struct kthread_work *work)
+{
+	struct sc_platform *sc = container_of(work, struct sc_platform,
+					      wake_work);
+	cpumask_t wake;
+	unsigned int cpu;
+	bool retry = false;
+	unsigned long flags;
+
+	spin_lock_irqsave(&sc->state_lock, flags);
+	cpumask_copy(&wake, &sc->auto_off);
+	spin_unlock_irqrestore(&sc->state_lock, flags);
+
+	for_each_cpu(cpu, &wake) {
+		int ret;
+
+		if (cpu_online(cpu)) {
+			spin_lock_irqsave(&sc->state_lock, flags);
+			cpumask_clear_cpu(cpu, &sc->auto_off);
+			spin_unlock_irqrestore(&sc->state_lock, flags);
+			continue;
+		}
+		ret = add_cpu(cpu);
+		spin_lock_irqsave(&sc->state_lock, flags);
+		if (!ret)
+			cpumask_clear_cpu(cpu, &sc->auto_off);
+		else
+			cpumask_set_cpu(cpu, &sc->auto_off);
+		spin_unlock_irqrestore(&sc->state_lock, flags);
+		if (ret) {
+			pr_err("Shadowcore: CPU%u auto-on failed: %d\n", cpu, ret);
+			retry = true;
+		}
+	}
+
+	if (retry && READ_ONCE(sc_idle_policy_enabled))
+		sc_arm_wake_timer(sc, MSEC_PER_SEC);
+}
+
+static enum hrtimer_restart sc_idle_timer_fn(struct hrtimer *timer)
+{
+	struct sc_idle_cpu *ic = container_of(timer, struct sc_idle_cpu, timer);
+
+	if (!READ_ONCE(sc_idle_policy_enabled) || !ic->sc ||
+	    !cpu_online(ic->cpu))
+		return HRTIMER_NORESTART;
+
+	WRITE_ONCE(ic->expired, true);
+	kthread_queue_work(ic->sc->worker, &ic->work);
+	return HRTIMER_NORESTART;
+}
+
+static void sc_idle_work(struct kthread_work *work)
+{
+	struct sc_idle_cpu *ic = container_of(work, struct sc_idle_cpu, work);
+	struct sc_platform *sc = ic->sc;
+	unsigned long flags;
+	int ret;
+
+	if (!READ_ONCE(ic->idle) || !READ_ONCE(ic->expired)) {
+		WRITE_ONCE(ic->expired, false);
+		return;
+	}
+	WRITE_ONCE(ic->expired, false);
+	if (!sc || !READ_ONCE(sc_idle_policy_enabled) ||
+	    !cpu_online(ic->cpu) || !sc_is_big_cpu(sc, ic->cpu) ||
+	    !sc_can_offline(ic->cpu))
+		return;
+#ifdef CONFIG_FREEZER
+	if (pm_freezing)
+		return;
+#endif
+
+	ret = remove_cpu(ic->cpu);
+	if (ret) {
+		pr_debug("Shadowcore: CPU%u auto-off skipped: %d\n",
+			 ic->cpu, ret);
+		return;
+	}
+
+	spin_lock_irqsave(&sc->state_lock, flags);
+	cpumask_set_cpu(ic->cpu, &sc->auto_off);
+	spin_unlock_irqrestore(&sc->state_lock, flags);
+	sc_arm_wake_timer(sc, offline_window_ms);
+}
+
+void shadowcore_idle_enter(void)
+{
+	struct sc_idle_cpu *ic = this_cpu_ptr(&sc_idle_cpus);
+	struct sc_platform *sc;
+	unsigned int cpu = smp_processor_id();
+
+	if (!READ_ONCE(sc_idle_policy_enabled) || READ_ONCE(ic->idle))
+		return;
+	/* Pairs with release publication after all platform data is initialized. */
+	sc = smp_load_acquire(&sc_live);
+	if (!sc || !sc_is_big_cpu(sc, cpu))
+		return;
+
+	WRITE_ONCE(ic->idle, true);
+	WRITE_ONCE(ic->expired, false);
+	hrtimer_start(&ic->timer, ms_to_ktime(idle_timeout_ms),
+		      HRTIMER_MODE_REL_PINNED_HARD);
+}
+
+void shadowcore_idle_exit(void)
+{
+	struct sc_idle_cpu *ic = this_cpu_ptr(&sc_idle_cpus);
+
+	if (!READ_ONCE(ic->idle))
+		return;
+	if (READ_ONCE(sc_idle_policy_enabled) && !need_resched())
+		return;
+
+	WRITE_ONCE(ic->idle, false);
+	WRITE_ONCE(ic->expired, false);
+	hrtimer_try_to_cancel(&ic->timer);
+}
+
+static void sc_idle_cpu_clear(unsigned int cpu)
+{
+	struct sc_idle_cpu *ic = per_cpu_ptr(&sc_idle_cpus, cpu);
+	struct sc_platform *sc = ic->sc;
+	unsigned long flags;
+
+	hrtimer_cancel(&ic->timer);
+	WRITE_ONCE(ic->idle, false);
+	WRITE_ONCE(ic->expired, false);
+	if (sc) {
+		spin_lock_irqsave(&sc->state_lock, flags);
+		cpumask_clear_cpu(cpu, &sc->auto_off);
+		spin_unlock_irqrestore(&sc->state_lock, flags);
+	}
+}
+
+static int sc_idle_cpu_online(unsigned int cpu)
+{
+	sc_idle_cpu_clear(cpu);
+	return 0;
+}
+
+static int sc_idle_cpu_offline(unsigned int cpu)
+{
+	sc_idle_cpu_clear(cpu);
+	return 0;
+}
+
+static int sc_idle_init(struct sc_platform *sc)
+{
+	unsigned int cpu;
+	int state;
+
+	spin_lock_init(&sc->state_lock);
+	cpumask_clear(&sc->auto_off);
+	if (!idle_timeout_ms || !offline_window_ms)
+		return 0;
+
+	hrtimer_setup(&sc->wake_timer, sc_wake_timer_fn, CLOCK_MONOTONIC,
+		      HRTIMER_MODE_REL_PINNED_HARD);
+	kthread_init_work(&sc->wake_work, sc_wake_work);
+	for_each_possible_cpu(cpu) {
+		struct sc_idle_cpu *ic = per_cpu_ptr(&sc_idle_cpus, cpu);
+
+		ic->sc = sc;
+		ic->cpu = cpu;
+		hrtimer_setup(&ic->timer, sc_idle_timer_fn, CLOCK_MONOTONIC,
+			      HRTIMER_MODE_REL_PINNED_HARD);
+		kthread_init_work(&ic->work, sc_idle_work);
+	}
+
+	state = cpuhp_setup_state(CPUHP_AP_ONLINE_DYN,
+				  "loongarch/shadowcore-idle:online",
+				  sc_idle_cpu_online, sc_idle_cpu_offline);
+	if (state < 0) {
+		for_each_possible_cpu(cpu)
+			per_cpu(sc_idle_cpus, cpu).sc = NULL;
+		return state;
+	}
+	sc_idle_cpuhp_state = state;
+	return 0;
+}
+
+static void sc_idle_stop(struct sc_platform *sc)
+{
+	unsigned int cpu;
+
+	if (sc_idle_cpuhp_state == CPUHP_INVALID)
+		return;
+	WRITE_ONCE(sc_idle_policy_enabled, false);
+	for_each_possible_cpu(cpu)
+		hrtimer_cancel(&per_cpu(sc_idle_cpus, cpu).timer);
+	hrtimer_cancel(&sc->wake_timer);
+	kthread_flush_worker(sc->worker);
+}
+
+static void sc_idle_cleanup(void *data)
+{
+	struct sc_platform *sc = data;
+	enum cpuhp_state state = sc_idle_cpuhp_state;
+	unsigned int cpu;
+
+	sc_idle_stop(sc);
+	if (state == CPUHP_INVALID)
+		return;
+	sc_idle_cpuhp_state = CPUHP_INVALID;
+	cpuhp_remove_state(state);
+	for_each_possible_cpu(cpu)
+		per_cpu(sc_idle_cpus, cpu).sc = NULL;
 }
 
 /* All manager work is bounded and must not acquire the CPU-hotplug lock. */
@@ -433,6 +706,22 @@ static ssize_t user_cpus_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(user_cpus);
 
+static ssize_t idle_power_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	struct sc_platform *sc = dev_get_drvdata(dev);
+	cpumask_t auto_off;
+	unsigned long flags;
+
+	spin_lock_irqsave(&sc->state_lock, flags);
+	cpumask_copy(&auto_off, &sc->auto_off);
+	spin_unlock_irqrestore(&sc->state_lock, flags);
+	return sysfs_emit(buf, "enabled=%u timeout_ms=%u window_ms=%u auto_off=%*pbl\n",
+		READ_ONCE(sc_idle_policy_enabled), idle_timeout_ms,
+		offline_window_ms, cpumask_pr_args(&auto_off));
+}
+static DEVICE_ATTR_RO(idle_power);
+
 static ssize_t power_state_show(struct device *dev,
 			       struct device_attribute *attr, char *buf)
 {
@@ -458,7 +747,7 @@ static struct attribute *sc_attrs[] = {
 	&dev_attr_abi_version.attr, &dev_attr_capabilities.attr,
 	&dev_attr_cpu_map.attr, &dev_attr_manager_cpu.attr,
 	&dev_attr_power_state.attr, &dev_attr_shadow_mode.attr,
-	&dev_attr_user_cpus.attr, NULL,
+	&dev_attr_user_cpus.attr, &dev_attr_idle_power.attr, NULL,
 };
 static const struct attribute_group sc_group = { .attrs = sc_attrs };
 
@@ -707,6 +996,12 @@ static int sc_probe(struct platform_device *pdev)
 	ret = devm_add_action_or_reset(dev, sc_destroy_worker, sc->worker);
 	if (ret)
 		return ret;
+	ret = sc_idle_init(sc);
+	if (ret)
+		return dev_err_probe(dev, ret, "CPU idle power policy init failed\n");
+	ret = devm_add_action_or_reset(dev, sc_idle_cleanup, sc);
+	if (ret)
+		return ret;
 	platform_set_drvdata(pdev, sc);
 	ret = devm_device_add_group(dev, &sc_group);
 	if (ret)
@@ -723,6 +1018,8 @@ static int sc_probe(struct platform_device *pdev)
 		topology_set_cpu_scale(sc->cpu[i], sc->field[SC_CAPACITY][i]);
 	smp_store_release(&sc_live, sc);
 	cpus_read_unlock();
+	WRITE_ONCE(sc_idle_policy_enabled,
+		   sc_idle_cpuhp_state != CPUHP_INVALID);
 	installed = true;
 	atomic_set(&topology_changed, 1);
 	rebuild_sched_domains();
@@ -738,6 +1035,7 @@ static void sc_remove(struct platform_device *pdev)
 
 	guard(mutex)(&sc_lock);
 	/* Restore boot service before allowing the fixed platform to unbind. */
+	sc_idle_stop(sc);
 	for (i = 0; i < sc->count; i++)
 		if (!cpu_online(sc->cpu[i]) && add_cpu(sc->cpu[i]))
 			panic("Shadowcore: cannot restore CPU%d during removal", sc->cpu[i]);
