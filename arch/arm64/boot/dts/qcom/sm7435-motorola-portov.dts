@@ -399,6 +399,8 @@
 			regulator-name = "usb_ss_vdda_phy";
 			regulator-min-microvolt = <912000>;
 			regulator-max-microvolt = <912000>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
 			regulator-allow-set-load;
 			status = "disabled";
 		};
