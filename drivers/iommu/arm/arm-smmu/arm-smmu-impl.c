@@ -133,6 +133,10 @@ int arm_mmu500_reset(struct arm_smmu_device *smmu)
 	 * prefetcher for the sake of at least 5 known errata.
 	 */
 	for (int i = 0; i < smmu->num_context_banks; ++i) {
+		/* Firmware still owns these active translation contexts. */
+		if (test_bit(i, smmu->handoff_cbs))
+			continue;
+
 		reg = arm_smmu_cb_read(smmu, i, ARM_SMMU_CB_ACTLR);
 		reg &= ~ARM_MMU500_ACTLR_CPRE;
 		arm_smmu_cb_write(smmu, i, ARM_SMMU_CB_ACTLR, reg);
