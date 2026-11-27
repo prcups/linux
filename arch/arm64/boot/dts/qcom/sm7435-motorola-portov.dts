@@ -407,7 +407,11 @@
 
 		ufs_vccq: ldo13 {
 			regulator-name = "ufs_vccq";
-			regulator-always-on;
+			regulator-boot-on;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
 		};
 
 		ufs_vdda_pll: ldo16 {
@@ -417,7 +421,11 @@
 
 		ufs_vccq2: ldo19 {
 			regulator-name = "ufs_vccq2";
-			regulator-always-on;
+			regulator-boot-on;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
 		};
 
 		usb_hs_1v8: ldo23 {
