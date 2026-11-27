@@ -432,7 +432,7 @@
 
 		ufs_vcc: ldo24 {
 			regulator-name = "ufs_vcc";
-			regulator-always-on;
+			regulator-boot-on;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
 						   RPMH_REGULATOR_MODE_HPM>;
