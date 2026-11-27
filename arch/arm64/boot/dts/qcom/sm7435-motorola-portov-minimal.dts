@@ -56,7 +56,11 @@
 	display = <&mdss>;
 };
 
-/* The masked ID bits differ, but the selected stream set is unchanged. */
+/* Exercise standard initialization while retaining every known boot stream. */
 &apps_smmu {
-	qcom,reclaim-smrs = <0x80 0x0>, <0xc02 0x402>, <0x20 0x0>;
+	/delete-property/ qcom,skip-init;
+	qcom,handoff-smrs = <0x60 0x0>, <0x540 0x0>, <0x20 0x0>,
+			    <0x800 0x402>, <0x80 0x0>, <0x484 0x11>;
+	/* Display remains firmware-owned in this minimal RAM configuration. */
+	qcom,reclaim-smrs = <0x80 0x0>, <0x20 0x0>;
 };
