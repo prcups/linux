@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/* Firmware scanout only: no native display, GPU, touch or remote processors. */
+#include "sm7435-motorola-portov-minimal.dts"
+
+&dispcc {
+	status = "okay";
+};
+
+&{/chosen/framebuffer@b8000000} {
+	status = "okay";
+	interconnects = <&mmss_noc MASTER_MDP_DISP &mc_virt SLAVE_EBI1_DISP>;
+	interconnect-names = "scanout";
+};
+
+/* Do not instantiate the full board's placeholder panel/DSI regulators. */
+&panel_vddio {
+	status = "disabled";
+};
+
+&panel_lab {
+	status = "disabled";
+};
+
+&panel_ibb {
+	status = "disabled";
+};
+
+&dsi_vdda {
+	status = "disabled";
+};
+
+&dsi_vdds {
+	status = "disabled";
+};
