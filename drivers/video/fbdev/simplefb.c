@@ -16,6 +16,7 @@
 #include <linux/clk.h>
 #include <linux/errno.h>
 #include <linux/fb.h>
+#include <linux/interconnect.h>
 #include <linux/io.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -74,6 +75,8 @@ struct simplefb_par {
 	resource_size_t base;
 	resource_size_t size;
 	struct resource *mem;
+	unsigned int icc_count;
+	struct icc_path **icc_paths;
 #if defined CONFIG_OF && defined CONFIG_COMMON_CLK
 	bool clks_enabled;
 	unsigned int clk_count;
@@ -91,6 +94,7 @@ struct simplefb_par {
 #endif
 };
 
+static void simplefb_interconnects_destroy(struct simplefb_par *par);
 static void simplefb_clocks_destroy(struct simplefb_par *par);
 static void simplefb_regulators_destroy(struct simplefb_par *par);
 static void simplefb_detach_genpds(void *res);
@@ -104,6 +108,7 @@ static void simplefb_destroy(struct fb_info *info)
 	struct simplefb_par *par = info->par;
 	struct resource *mem = par->mem;
 
+	simplefb_interconnects_destroy(par);
 	simplefb_regulators_destroy(info->par);
 	simplefb_clocks_destroy(info->par);
 	simplefb_detach_genpds(info->par);
@@ -529,6 +534,63 @@ static int simplefb_attach_genpds(struct simplefb_par *par,
 }
 #endif
 
+/* Keep scanout bandwidth until the final framebuffer reference is gone. */
+static void simplefb_interconnects_destroy(struct simplefb_par *par)
+{
+	while (par->icc_count)
+		icc_put(par->icc_paths[--par->icc_count]);
+
+	kfree(par->icc_paths);
+	par->icc_paths = NULL;
+}
+
+static int simplefb_interconnects_get(struct simplefb_par *par,
+				      struct platform_device *pdev)
+{
+	struct device *dev = &pdev->dev;
+	struct icc_path *path;
+	int count, i, ret;
+
+	if (!dev->of_node)
+		return 0;
+
+	count = of_count_phandle_with_args(dev->of_node, "interconnects",
+					 "#interconnect-cells");
+	if (count == -ENOENT || !count)
+		return 0;
+	if (count < 0)
+		return count;
+	if (count % 2)
+		return -EINVAL;
+	if (!IS_ENABLED(CONFIG_INTERCONNECT))
+		return -EOPNOTSUPP;
+
+	count /= 2;
+	par->icc_paths = kcalloc(count, sizeof(*par->icc_paths), GFP_KERNEL);
+	if (!par->icc_paths)
+		return -ENOMEM;
+
+	for (i = 0; i < count; i++) {
+		path = of_icc_get_by_index(dev, i);
+		if (IS_ERR_OR_NULL(path)) {
+			ret = path ? PTR_ERR(path) : -ENODEV;
+			goto err;
+		}
+		par->icc_paths[par->icc_count++] = path;
+
+		/* Firmware scanout timing is unknown; retain maximum headroom. */
+		ret = icc_set_bw(path, 0, UINT_MAX);
+		if (ret)
+			goto err;
+	}
+
+	return 0;
+
+err:
+	simplefb_interconnects_destroy(par);
+	return ret;
+}
+
 static int simplefb_probe(struct platform_device *pdev)
 {
 	int ret;
@@ -619,6 +681,10 @@ static int simplefb_probe(struct platform_device *pdev)
 	if (ret < 0)
 		goto error_regulators;
 
+	ret = simplefb_interconnects_get(par, pdev);
+	if (ret < 0)
+		goto error_genpds;
+
 	simplefb_clocks_enable(par, pdev);
 	simplefb_regulators_enable(par, pdev);
 
@@ -648,6 +714,7 @@ static int simplefb_probe(struct platform_device *pdev)
 	return 0;
 
 error_genpds:
+	simplefb_interconnects_destroy(par);
 	simplefb_detach_genpds(par);
 error_regulators:
 	simplefb_regulators_destroy(par);

@@ -76,6 +76,12 @@ properties:
   clocks:
     description: List of clocks used by the framebuffer.
 
+  interconnects:
+    description: Interconnect paths needed for firmware scanout.
+
+  interconnect-names:
+    description: Names of the interconnect paths.
+
   power-domains:
     description: List of power domains used by the framebuffer.
 
