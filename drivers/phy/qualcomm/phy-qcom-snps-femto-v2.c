@@ -84,6 +84,11 @@ static const char * const qcom_snps_hsphy_vreg_names[] = {
 
 #define SNPS_HS_NUM_VREGS		ARRAY_SIZE(qcom_snps_hsphy_vreg_names)
 
+/* Active loads for vdda-pll, vdda33 and vdda18, respectively. */
+static const int sm7435_snps_hsphy_init_loads[] = {
+	30000, 16000, 19000,
+};
+
 struct override_param {
 	s32	value;
 	u8	reg_val;
@@ -496,6 +501,7 @@ static const struct phy_ops qcom_snps_hsphy_gen_ops = {
 };
 
 static const struct of_device_id qcom_snps_hsphy_of_match_table[] = {
+	{ .compatible	= "qcom,sm7435-usb-hs-phy", },
 	{ .compatible	= "qcom,sm8150-usb-hs-phy", },
 	{ .compatible	= "qcom,usb-snps-hs-5nm-phy", },
 	{
@@ -591,8 +597,11 @@ static int qcom_snps_hsphy_probe(struct platform_device *pdev)
 	}
 
 	num = ARRAY_SIZE(hsphy->vregs);
-	for (i = 0; i < num; i++)
+	for (i = 0; i < num; i++) {
 		hsphy->vregs[i].supply = qcom_snps_hsphy_vreg_names[i];
+		if (of_device_is_compatible(dev->of_node, "qcom,sm7435-usb-hs-phy"))
+			hsphy->vregs[i].init_load_uA = sm7435_snps_hsphy_init_loads[i];
+	}
 
 	ret = devm_regulator_bulk_get(dev, num, hsphy->vregs);
 	if (ret)
