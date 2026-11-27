@@ -475,6 +475,16 @@ static const struct regulator_ops rpmh_regulator_vrm_bypass_ops = {
 	.get_bypass		= rpmh_regulator_vrm_get_bypass,
 };
 
+/* Control enable and mode without changing a firmware-selected voltage. */
+static const struct regulator_ops rpmh_regulator_vrm_no_voltage_ops = {
+	.enable = rpmh_regulator_enable,
+	.disable = rpmh_regulator_disable,
+	.is_enabled = rpmh_regulator_is_enabled,
+	.set_mode = rpmh_regulator_vrm_set_mode,
+	.get_mode = rpmh_regulator_vrm_get_mode,
+	.get_optimum_mode = rpmh_regulator_vrm_get_optimum_mode,
+};
+
 static const struct regulator_ops rpmh_regulator_enable_only_ops = {
 	.enable			= rpmh_regulator_enable,
 	.disable		= rpmh_regulator_disable,
@@ -1595,6 +1605,15 @@ static const struct rpmh_vreg_hw_data pm6450_enable_only = {
 	.ops = &rpmh_regulator_enable_only_ops,
 };
 
+/* L24 voltage is selected by PON; RPMh still owns enable and load mode. */
+static const struct rpmh_vreg_hw_data pm6450_ufs_vcc = {
+	.regulator_type = VRM,
+	.ops = &rpmh_regulator_vrm_no_voltage_ops,
+	.hpm_min_load_uA = 10000,
+	.pmic_mode_map = pmic_mode_map_pmic5_ldo,
+	.of_map_mode = rpmh_regulator_pmic4_ldo_of_map_mode,
+};
+
 static const struct rpmh_vreg_init_data pm6450_vreg_data[] = {
 	RPMH_VREG("ldo5", LDO, 5, &pm6450_enable_only, NULL),
 	RPMH_VREG("ldo7", LDO, 7, &pmic5_nldo, NULL),
@@ -1605,9 +1624,9 @@ static const struct rpmh_vreg_init_data pm6450_vreg_data[] = {
 	/*
 	 * UFS VCC is selected at power-on (2.4 V or 2.96 V) according to
 	 * the storage configuration. Preserve that selection and only vote
-	 * enable; the other enable-only entries still need voltage models.
+	 * enable and mode; the other entries still need voltage models.
 	 */
-	RPMH_VREG("ldo24", LDO, 24, &pm6450_enable_only, NULL),
+	RPMH_VREG("ldo24", LDO, 24, &pm6450_ufs_vcc, NULL),
 	RPMH_VREG("ldo25", LDO, 25, &pm6450_enable_only, NULL),
 	{},
 };
