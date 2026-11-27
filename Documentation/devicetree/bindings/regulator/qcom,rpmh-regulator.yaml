@@ -37,6 +37,7 @@ description: |
       For PM6150, smps1 - smps5, ldo1 - ldo19
       For PM6150L, smps1 - smps8, ldo1 - ldo11, bob
       For PM6350, smps1 - smps5, ldo1 - ldo22
+      For PM6450, ldo5, ldo7, ldo13, ldo16, ldo19, ldo23 - ldo25
       For PM660, smps1 - smps6, ldo1 - ldo3, ldo5 - ldo19
       For PM660L, smps1 - smps3, smps5, ldo1 - ldo8, bob
       For PM7325, smps1 - smps8, ldo1 - ldo19
@@ -65,6 +66,13 @@ description: |
       For PMX55, smps1 - smps7, ldo1 - ldo16
       For PMX65, smps1 - smps8, ldo1 - ldo21
       For PMX75, smps1 - smps10, ldo1 - ldo21
+
+    PM6450 voltage-controlled resources use millivolt RPMh requests within
+    the board's regulator-min-microvolt and regulator-max-microvolt limits.
+    These limits must contain at least one positive integer millivolt value,
+    not exceeding 8191 mV. This is the request encoding, not the PMIC DAC
+    step size. The ldo24 resource retains its firmware-selected voltage and
+    supports enable and operating-mode requests without voltage constraints.
 
 properties:
   compatible:
@@ -153,6 +161,29 @@ required:
   - qcom,pmic-id
 
 allOf:
+  - if:
+      properties:
+        compatible:
+          const: qcom,pm6450-rpmh-regulators
+    then:
+      patternProperties:
+        "^ldo(5|7|13|16|19|23|25)$":
+          properties:
+            regulator-min-microvolt:
+              minimum: 1
+              maximum: 8191000
+            regulator-max-microvolt:
+              minimum: 1
+              maximum: 8191000
+          required:
+            - regulator-min-microvolt
+            - regulator-max-microvolt
+      properties:
+        ldo24:
+          properties:
+            regulator-min-microvolt: false
+            regulator-max-microvolt: false
+
   - if:
       properties:
         compatible:
