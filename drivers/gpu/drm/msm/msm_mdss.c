@@ -396,6 +396,9 @@ static int mdp5_mdss_parse_clock(struct platform_device *pdev, struct clk_bulk_d
 /* A single domain is attached by the driver core. */
 static int msm_mdss_attach_power_domains(struct device *dev)
 {
+	const struct dev_pm_domain_attach_data data = {
+		.pd_flags = PD_FLAG_DEV_LINK_ON,
+	};
 	struct dev_pm_domain_list *pd_list;
 	int count;
 
@@ -407,7 +410,7 @@ static int msm_mdss_attach_power_domains(struct device *dev)
 		return 0;
 
 	/* Runtime PM links keep every supply domain active with MDSS. */
-	count = devm_pm_domain_attach_list(dev, NULL, &pd_list);
+	count = devm_pm_domain_attach_list(dev, &data, &pd_list);
 	return count < 0 ? count : 0;
 }
 
