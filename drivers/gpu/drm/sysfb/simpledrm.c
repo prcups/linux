@@ -2,6 +2,7 @@
 
 #include <linux/aperture.h>
 #include <linux/clk.h>
+#include <linux/interconnect.h>
 #include <linux/minmax.h>
 #include <linux/of_address.h>
 #include <linux/of_clk.h>
@@ -244,6 +245,10 @@ struct simpledrm_device {
 	struct device **pwr_dom_devs;
 	struct device_link **pwr_dom_links;
 #endif
+
+	/* interconnects */
+	unsigned int icc_count;
+	struct icc_path **icc_paths;
 
 	/* modesetting */
 	u32 formats[DRM_SYSFB_PLANE_NFORMATS(1)];
@@ -566,6 +571,65 @@ static int simpledrm_device_attach_genpd(struct simpledrm_device *sdev)
 }
 #endif
 
+static void simpledrm_device_release_interconnects(void *res)
+{
+	struct simpledrm_device *sdev = res;
+
+	while (sdev->icc_count)
+		icc_put(sdev->icc_paths[--sdev->icc_count]);
+
+	kfree(sdev->icc_paths);
+	sdev->icc_paths = NULL;
+}
+
+static int simpledrm_device_init_interconnects(struct simpledrm_device *sdev)
+{
+	struct device *dev = sdev->sysfb.dev.dev;
+	struct icc_path *path;
+	int count, i, ret;
+
+	if (!dev->of_node)
+		return 0;
+
+	count = of_count_phandle_with_args(dev->of_node, "interconnects",
+					 "#interconnect-cells");
+	if (count == -ENOENT || !count)
+		return 0;
+	if (count < 0)
+		return count;
+	if (count % 2)
+		return -EINVAL;
+	if (!IS_ENABLED(CONFIG_INTERCONNECT))
+		return -EOPNOTSUPP;
+
+	count /= 2;
+	sdev->icc_paths = kcalloc(count, sizeof(*sdev->icc_paths), GFP_KERNEL);
+	if (!sdev->icc_paths)
+		return -ENOMEM;
+
+	for (i = 0; i < count; i++) {
+		path = of_icc_get_by_index(dev, i);
+		if (IS_ERR_OR_NULL(path)) {
+			ret = path ? PTR_ERR(path) : -ENODEV;
+			goto err;
+		}
+		sdev->icc_paths[sdev->icc_count++] = path;
+
+		/* Firmware scanout timing is unknown; retain maximum headroom. */
+		ret = icc_set_bw(path, 0, UINT_MAX);
+		if (ret)
+			goto err;
+	}
+
+	return devm_add_action_or_reset(dev,
+					simpledrm_device_release_interconnects,
+					sdev);
+
+err:
+	simpledrm_device_release_interconnects(sdev);
+	return ret;
+}
+
 /*
  * Modesetting
  */
@@ -647,6 +711,9 @@ static struct simpledrm_device *simpledrm_device_create(struct drm_driver *drv,
 	 * Hardware settings
 	 */
 
+	ret = simpledrm_device_init_interconnects(sdev);
+	if (ret)
+		return ERR_PTR(ret);
 	ret = simpledrm_device_init_clocks(sdev);
 	if (ret)
 		return ERR_PTR(ret);
