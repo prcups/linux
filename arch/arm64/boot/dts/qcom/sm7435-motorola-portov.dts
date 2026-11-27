@@ -8,6 +8,7 @@
 #include "sm7435.dtsi"
 
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
 #include <dt-bindings/spmi/spmi.h>
 
 / {
@@ -430,6 +431,10 @@
 		ufs_vcc: ldo24 {
 			regulator-name = "ufs_vcc";
 			regulator-always-on;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+									   RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
 		};
 	};
 };
