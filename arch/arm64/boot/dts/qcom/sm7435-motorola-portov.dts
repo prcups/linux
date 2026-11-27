@@ -37,7 +37,8 @@
 				 <&dispcc DISP_CC_MDSS_BYTE0_CLK>,
 				 <&dispcc DISP_CC_MDSS_BYTE0_INTF_CLK>,
 				 <&dispcc DISP_CC_MDSS_PCLK0_CLK>;
-			power-domains = <&rpmhpd RPMHPD_CX>;
+			power-domains = <&rpmhpd RPMHPD_CX>, <&rpmhpd RPMHPD_MX>;
+			required-opps = <&rpmhpd_opp_nom>, <&rpmhpd_opp_nom>;
 			width = <1080>;
 			height = <2400>;
 			stride = <4320>;
@@ -339,12 +340,17 @@
 };
 
 &mdss {
+	power-domains = <&rpmhpd RPMHPD_CX>, <&rpmhpd RPMHPD_MX>;
+	power-domain-names = "cx", "mx";
+	required-opps = <&rpmhpd_opp_nom>, <&rpmhpd_opp_nom>;
 	status = "okay";
 };
 
 &apps_smmu {
-	/* Access limits for the portov firmware handoff. */
-	qcom,skip-init;
+	/* Retain live firmware streams while initializing Linux-owned state. */
+	qcom,handoff-smrs = <0x60 0x0>, <0x540 0x0>, <0x20 0x0>,
+			    <0x800 0x402>, <0x80 0x0>, <0x484 0x11>;
+	/* Access limits for this portov firmware. */
 	qcom,num-smr-override = <120>;
 	qcom,num-context-banks-override = <78>;
 	/* Streams reclaimed from the portov boot firmware. */
