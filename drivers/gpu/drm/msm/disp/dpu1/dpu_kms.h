@@ -89,7 +89,6 @@ struct dpu_kms {
 
 	struct platform_device *pdev;
 	bool rpm_enabled;
-	bool runtime_pm_held;
 
 	struct clk_bulk_data *clocks;
 	size_t num_clocks;

@@ -949,12 +949,6 @@ static void dpu_kms_destroy(struct msm_kms *kms)
 
 	msm_kms_destroy(&dpu_kms->base);
 
-	if (dpu_kms->runtime_pm_held) {
-		pm_runtime_put_sync(&dpu_kms->pdev->dev);
-		pm_runtime_put_sync(dpu_kms->pdev->dev.parent);
-		dpu_kms->runtime_pm_held = false;
-	}
-
 	if (dpu_kms->rpm_enabled)
 		pm_runtime_disable(&dpu_kms->pdev->dev);
 }
@@ -1355,7 +1349,9 @@ static int dpu_kms_hw_init(struct msm_kms *kms)
 	dpu_vbif_init_memtypes(dpu_kms);
 	DPU_PORTOV_MARK("hw_init complete\n");
 
-	dpu_kms->runtime_pm_held = true;
+	/* Initialization is complete; consumers own the runtime PM votes. */
+	pm_runtime_put_sync(&dpu_kms->pdev->dev);
+	pm_runtime_put_sync(mdss_dev);
 
 #undef DPU_PORTOV_MARK
 	return 0;
