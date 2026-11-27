@@ -54,6 +54,8 @@ struct task_struct *kthread_create_on_cpu(int (*threadfn)(void *data),
 void get_kthread_comm(char *buf, size_t buf_size, struct task_struct *tsk);
 bool set_kthread_struct(struct task_struct *p);
 
+/* Must be called before waking @k; a platform without the policy leaves it untouched. */
+void kthread_set_cpu_policy(struct task_struct *k, enum task_cpu_policy policy);
 void kthread_set_per_cpu(struct task_struct *k, int cpu);
 bool kthread_is_per_cpu(struct task_struct *k);
 

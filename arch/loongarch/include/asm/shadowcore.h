@@ -5,6 +5,7 @@
 #include <linux/types.h>
 #include <linux/errno.h>
 #include <linux/init.h>
+#include <linux/sched.h>
 
 struct task_struct;
 struct cpumask;
@@ -14,6 +15,8 @@ void __init shadowcore_early_init(void);
 void __init shadowcore_smp_init(void);
 const struct cpumask *shadowcore_task_cpus(struct task_struct *task);
 const struct cpumask *shadowcore_fallback_cpus(struct task_struct *task);
+const struct cpumask *shadowcore_task_policy_mask(struct task_struct *task,
+						  enum task_cpu_policy policy);
 void shadowcore_copy_thread(struct task_struct *task);
 int shadowcore_irq_target(void);
 void loongarch_eiointc_shadow_changed(void);

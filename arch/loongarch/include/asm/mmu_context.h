@@ -21,6 +21,7 @@
 #ifdef CONFIG_LOONGARCH_SHADOWCORE
 #define task_cpu_possible_mask(p) shadowcore_task_cpus(p)
 #define task_cpu_fallback_mask(p) shadowcore_fallback_cpus(p)
+#define task_cpu_policy_mask(p, policy) shadowcore_task_policy_mask(p, policy)
 #endif
 
 /*

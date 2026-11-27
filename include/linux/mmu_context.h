@@ -29,6 +29,11 @@ static inline void leave_mm(void) { }
 # define task_cpu_possible(cpu, p)	cpumask_test_cpu((cpu), task_cpu_possible_mask(p))
 #endif
 
+/* Optional platform mask for a named task CPU policy. */
+#ifndef task_cpu_policy_mask
+# define task_cpu_policy_mask(p, policy)	NULL
+#endif
+
 #ifndef mm_untag_mask
 static inline unsigned long mm_untag_mask(struct mm_struct *mm)
 {

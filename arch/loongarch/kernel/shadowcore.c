@@ -123,6 +123,8 @@ void __init shadowcore_smp_init(void)
 
 const struct cpumask *shadowcore_task_cpus(struct task_struct *task)
 {
+	if (task->cpu_policy == TASK_CPU_POLICY_SERVICE)
+		return cpumask_of(sc_manager_cpu);
 	if (READ_ONCE(sc_user_policy_ready) && !(task->flags & PF_KTHREAD))
 		return &sc_user_cpus;
 	return cpu_possible_mask;
@@ -130,9 +132,18 @@ const struct cpumask *shadowcore_task_cpus(struct task_struct *task)
 
 const struct cpumask *shadowcore_fallback_cpus(struct task_struct *task)
 {
-	if (READ_ONCE(sc_user_policy_ready) && !(task->flags & PF_KTHREAD))
-		return &sc_user_cpus;
+	if (task->cpu_policy == TASK_CPU_POLICY_SERVICE ||
+	    (READ_ONCE(sc_user_policy_ready) && !(task->flags & PF_KTHREAD)))
+		return shadowcore_task_cpus(task);
 	return housekeeping_cpumask(HK_TYPE_DOMAIN);
+}
+
+const struct cpumask *shadowcore_task_policy_mask(struct task_struct *task,
+						  enum task_cpu_policy policy)
+{
+	if (policy == TASK_CPU_POLICY_SERVICE && sc_early_ready)
+		return cpumask_of(sc_manager_cpu);
+	return NULL;
 }
 
 void shadowcore_copy_thread(struct task_struct *task)

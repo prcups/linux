@@ -823,6 +823,12 @@ struct kmap_ctrl {
 #endif
 };
 
+/* Optional platform CPU roles applied on top of the normal scheduler policy. */
+enum task_cpu_policy {
+	TASK_CPU_POLICY_DEFAULT,
+	TASK_CPU_POLICY_SERVICE,
+};
+
 struct task_struct {
 #ifdef CONFIG_THREAD_INFO_IN_TASK
 	/*
@@ -929,6 +935,7 @@ struct task_struct {
 	unsigned int			policy;
 	unsigned long			max_allowed_capacity;
 	int				nr_cpus_allowed;
+	u8				cpu_policy;
 	const cpumask_t			*cpus_ptr;
 	cpumask_t			*user_cpus_ptr;
 	cpumask_t			cpus_mask;

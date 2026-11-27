@@ -606,6 +606,21 @@ void kthread_bind(struct task_struct *p, unsigned int cpu)
 }
 EXPORT_SYMBOL(kthread_bind);
 
+void kthread_set_cpu_policy(struct task_struct *p, enum task_cpu_policy policy)
+{
+	const struct cpumask *mask;
+
+	if (WARN_ON_ONCE(!(p->flags & PF_KTHREAD)))
+		return;
+
+	mask = task_cpu_policy_mask(p, policy);
+	if (!mask)
+		return;
+
+	p->cpu_policy = policy;
+	__kthread_bind_mask(p, mask, TASK_UNINTERRUPTIBLE);
+}
+
 /**
  * kthread_create_on_cpu - Create a cpu bound kthread
  * @threadfn: the function to run until signal_pending(current).

@@ -3277,6 +3277,8 @@ void __meminit kcompactd_run(int nid)
 		pr_err("Failed to start kcompactd on node %d\n", nid);
 		pgdat->kcompactd = NULL;
 	} else {
+		kthread_set_cpu_policy(pgdat->kcompactd,
+				       TASK_CPU_POLICY_SERVICE);
 		wake_up_process(pgdat->kcompactd);
 	}
 }

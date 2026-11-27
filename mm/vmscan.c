@@ -7595,6 +7595,8 @@ void __meminit kswapd_run(int nid)
 			BUG_ON(system_state < SYSTEM_RUNNING);
 			pgdat->kswapd = NULL;
 		} else {
+			kthread_set_cpu_policy(pgdat->kswapd,
+					       TASK_CPU_POLICY_SERVICE);
 			wake_up_process(pgdat->kswapd);
 		}
 	}
