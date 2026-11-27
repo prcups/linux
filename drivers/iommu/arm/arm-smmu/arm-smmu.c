@@ -1106,7 +1106,7 @@ static int arm_smmu_validate_firmware_sme(struct arm_smmu_device *smmu, int idx)
 	u16 id, mask;
 	bool valid;
 
-	if (!smmu->skip_init || !smmu->smrs || !smmu->smrs[idx].firmware)
+	if (!smmu->smrs || !smmu->smrs[idx].firmware)
 		return 0;
 	entry = &smmu->smrs[idx];
 	smr = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_SMR(idx));
@@ -1167,7 +1167,7 @@ static int arm_smmu_master_alloc_smes(struct device *dev)
 
 	/* Keep live firmware entries until a Linux domain is installed. */
 	for_each_cfg_sme(cfg, fwspec, i, idx) {
-		if (smmu->skip_init && smrs && smrs[idx].firmware)
+		if (smrs && smrs[idx].firmware)
 			continue;
 		if (smrs)
 			smrs[idx].firmware = false;
@@ -1201,7 +1201,7 @@ static void arm_smmu_master_free_smes(struct arm_smmu_master_cfg *cfg,
 
 	mutex_lock(&smmu->stream_map_mutex);
 	for_each_cfg_sme(cfg, fwspec, i, idx) {
-		if (smmu->skip_init && smmu->smrs && smmu->smrs[idx].firmware) {
+		if (smmu->smrs && smmu->smrs[idx].firmware) {
 			if (!--smmu->s2crs[idx].count)
 				smmu->s2crs[idx].group = NULL;
 		} else if (arm_smmu_free_sme(smmu, idx)) {
@@ -1247,7 +1247,7 @@ static int arm_smmu_master_install_s2crs(struct arm_smmu_master_cfg *cfg,
 			goto unlock;
 	}
 	for_each_cfg_sme(cfg, fwspec, i, idx) {
-		bool firmware = smmu->skip_init && smmu->smrs &&
+		bool firmware = smmu->smrs &&
 				smmu->smrs[idx].firmware;
 
 		if (!firmware && type == s2cr[idx].type && cbndx == s2cr[idx].cbndx)
@@ -2003,8 +2003,12 @@ static void arm_smmu_device_reset(struct arm_smmu_device *smmu)
 	 * Reset stream mapping groups: Initial values mark all SMRn as
 	 * invalid and all S2CRn as bypass unless overridden.
 	 */
-	for (i = 0; i < smmu->num_mapping_groups; ++i)
+	for (i = 0; i < smmu->num_mapping_groups; ++i) {
+		/* Preserve streams whose ownership has not passed to Linux. */
+		if (smmu->smrs && smmu->smrs[i].firmware)
+			continue;
 		arm_smmu_write_sme(smmu, i);
+	}
 
 	/* Make sure all context banks are disabled and clear CB_FSR  */
 	for (i = 0; i < smmu->num_context_banks; ++i) {
@@ -2694,8 +2698,8 @@ static int __maybe_unused arm_smmu_runtime_resume(struct device *dev)
 	if (ret)
 		return ret;
 
-	/* Firmware-owned streams must survive a preserve-state resume. */
-	if (smmu->skip_init && smmu->smrs) {
+	/* Revalidate firmware ownership before resetting Linux-owned state. */
+	if (smmu->smrs) {
 		mutex_lock(&smmu->stream_map_mutex);
 		for (i = 0; i < smmu->num_mapping_groups; i++) {
 			ret = arm_smmu_validate_firmware_sme(smmu, i);
