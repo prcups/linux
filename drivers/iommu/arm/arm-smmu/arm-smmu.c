@@ -2688,11 +2688,26 @@ static void arm_smmu_device_remove(struct platform_device *pdev)
 static int __maybe_unused arm_smmu_runtime_resume(struct device *dev)
 {
 	struct arm_smmu_device *smmu = dev_get_drvdata(dev);
-	int ret;
+	int i, ret;
 
 	ret = clk_bulk_enable(smmu->num_clks, smmu->clks);
 	if (ret)
 		return ret;
+
+	/* Firmware-owned streams must survive a preserve-state resume. */
+	if (smmu->skip_init && smmu->smrs) {
+		mutex_lock(&smmu->stream_map_mutex);
+		for (i = 0; i < smmu->num_mapping_groups; i++) {
+			ret = arm_smmu_validate_firmware_sme(smmu, i);
+			if (ret)
+				break;
+		}
+		mutex_unlock(&smmu->stream_map_mutex);
+		if (ret) {
+			clk_bulk_disable(smmu->num_clks, smmu->clks);
+			return ret;
+		}
+	}
 
 	arm_smmu_device_reset(smmu);
 
