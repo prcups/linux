@@ -1818,7 +1818,7 @@ static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 	if (reclaim_count < 0)
 		return dev_err_probe(smmu->dev, reclaim_count, "invalid qcom,reclaim-smrs\n");
 
-	if (!smmu->skip_init && !handoff_count) {
+	if (!smmu->skip_init && !smmu->preserve_boot_streams && !handoff_count) {
 		if (reclaim_count)
 			return dev_err_probe(smmu->dev, -EINVAL,
 					     "qcom,reclaim-smrs requires a firmware handoff policy\n");
@@ -1873,8 +1873,8 @@ static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 		u32 smr = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_SMR(i));
 		u16 id, mask;
 		bool valid;
-		bool preserve = smmu->skip_init;
-		bool reclaimable = false;
+		bool preserve = smmu->skip_init || smmu->preserve_boot_streams;
+		bool reclaimable = smmu->preserve_boot_streams;
 
 		if (smmu->features & ARM_SMMU_FEAT_EXIDS) {
 			valid = FIELD_GET(ARM_SMMU_S2CR_EXIDVALID, s2cr);

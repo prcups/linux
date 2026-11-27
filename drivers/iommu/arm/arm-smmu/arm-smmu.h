@@ -316,6 +316,7 @@ struct arm_smmu_device {
 	enum arm_smmu_implementation	model;
 	const struct arm_smmu_impl	*impl;
 	bool				skip_init;
+	bool				preserve_boot_streams;
 
 	u32				num_context_banks;
 	u32				num_s2_context_banks;

@@ -453,6 +453,24 @@ static int qcom_smmu_init_context(struct arm_smmu_domain *smmu_domain,
 	return 0;
 }
 
+/* Keep the firmware-visible register range and live stream ownership. */
+static void qcom_smmu_prepare_firmware_handoff(struct arm_smmu_device *smmu)
+{
+	struct device_node *np = smmu->dev->of_node;
+
+	if (!of_device_is_compatible(np, "qcom,sm7435-smmu-500") ||
+	    of_device_is_compatible(np, "qcom,adreno-smmu"))
+		return;
+
+	/* SM7435 firmware exposes at most 120 non-secure stream groups. */
+	smmu->num_mapping_groups = min_t(u32, smmu->num_mapping_groups, 120);
+
+	/* Explicit development policies retain their original semantics. */
+	smmu->preserve_boot_streams = !smmu->skip_init &&
+		!of_property_present(np, "qcom,handoff-smrs") &&
+		!of_property_present(np, "qcom,reclaim-smrs");
+}
+
 static int qcom_smmu_cfg_probe(struct arm_smmu_device *smmu)
 {
 	struct qcom_smmu *qsmmu = to_qcom_smmu(smmu);
@@ -460,6 +478,8 @@ static int qcom_smmu_cfg_probe(struct arm_smmu_device *smmu)
 	u32 reg;
 	u32 smr;
 	int i;
+
+	qcom_smmu_prepare_firmware_handoff(smmu);
 
 	if (smmu->skip_init) {
 		dev_notice(smmu->dev,
