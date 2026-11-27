@@ -346,17 +346,6 @@
 	status = "okay";
 };
 
-&apps_smmu {
-	/* Retain live firmware streams while initializing Linux-owned state. */
-	qcom,handoff-smrs = <0x60 0x0>, <0x540 0x0>, <0x20 0x0>,
-			    <0x800 0x402>, <0x80 0x0>, <0x484 0x11>;
-	/* Access limits for this portov firmware. */
-	qcom,num-smr-override = <120>;
-	qcom,num-context-banks-override = <78>;
-	/* Streams reclaimed from the portov boot firmware. */
-	qcom,reclaim-smrs = <0x80 0x0>, <0x800 0x402>, <0x20 0x0>;
-};
-
 &mdss_dpu {
 	iommus = <&apps_smmu 0x800 0x402>;
 };
