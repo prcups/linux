@@ -122,6 +122,7 @@ static const struct resource_name_formats vreg_rsc_name_lookup[NUM_REGULATOR_TYP
  *				containing PMIC hardware modes.  Must be large
  *				enough to index all framework modes supported
  *				by this regulator hardware type.
+ * @voltage_range_from_dt: Build millivolt vote selectors from board constraints
  * @of_map_mode:		Maps an RPMH_REGULATOR_MODE_* mode value defined
  *				in device tree to a regulator framework mode
  */
@@ -133,6 +134,7 @@ struct rpmh_vreg_hw_data {
 	int					n_voltages;
 	int					hpm_min_load_uA;
 	int					pmic_bypass_mode;
+	bool					voltage_range_from_dt;
 	const int				*pmic_mode_map;
 	unsigned int			      (*of_map_mode)(unsigned int mode);
 };
@@ -159,6 +161,7 @@ struct rpmh_vreg_hw_data {
  *				only used by BOB rpmh-regulator resources.
  * @voltage_selector:		Selector used for get_voltage_sel() and
  *				set_voltage_sel() callbacks
+ * @voltage_range:		Board-constrained millivolt vote selector range
  * @mode:			RPMh VRM regulator current framework mode
  */
 struct rpmh_vreg {
@@ -172,6 +175,7 @@ struct rpmh_vreg {
 	bool				bypassed;
 	int				voltage_selector;
 	unsigned int			mode;
+	struct linear_range		voltage_range;
 };
 
 /**
@@ -491,6 +495,30 @@ static const struct regulator_ops rpmh_regulator_enable_only_ops = {
 	.is_enabled		= rpmh_regulator_is_enabled,
 };
 
+/* Model RPMh millivolt votes, not the underlying PMIC's DAC resolution. */
+static int rpmh_regulator_init_voltage_range(struct rpmh_vreg *vreg,
+					   const struct regulation_constraints *c)
+{
+	unsigned int min_mV, max_mV;
+
+	if (c->min_uV <= 0 || c->max_uV < c->min_uV ||
+	    c->max_uV > RPMH_REGULATOR_VOLTAGE_MASK * 1000)
+		return -EINVAL;
+
+	min_mV = DIV_ROUND_UP(c->min_uV, 1000);
+	max_mV = c->max_uV / 1000;
+	if (min_mV > max_mV)
+		return -EINVAL;
+
+	vreg->voltage_range = (struct linear_range)
+		REGULATOR_LINEAR_RANGE(min_mV * 1000, 0, max_mV - min_mV, 1000);
+	vreg->rdesc.linear_ranges = &vreg->voltage_range;
+	vreg->rdesc.n_linear_ranges = 1;
+	vreg->rdesc.n_voltages = max_mV - min_mV + 1;
+
+	return 0;
+}
+
 /**
  * rpmh_regulator_init_vreg() - initialize all attributes of an rpmh-regulator
  * @vreg:		Pointer to the individual rpmh-regulator resource
@@ -570,6 +598,13 @@ static int rpmh_regulator_init_vreg(struct rpmh_vreg *vreg, struct device *dev,
 	init_data = of_get_regulator_init_data(dev, node, &vreg->rdesc);
 	if (!init_data)
 		return -ENOMEM;
+
+	if (vreg->hw_data->voltage_range_from_dt) {
+		ret = rpmh_regulator_init_voltage_range(vreg, &init_data->constraints);
+		if (ret)
+			return dev_err_probe(dev, ret,
+					     "%pOFn: invalid millivolt vote constraints\n", node);
+	}
 
 	if (rpmh_data->hw_data->regulator_type == XOB &&
 	    init_data->constraints.min_uV &&
@@ -1599,15 +1634,6 @@ static const struct rpmh_vreg_init_data pm6150l_vreg_data[] = {
 	{}
 };
 
-/* Preserve voltage until the PM6450 voltage models are established. */
-static const struct rpmh_vreg_hw_data pm6450_ldo_30ma_no_voltage = {
-	.regulator_type = VRM,
-	.ops = &rpmh_regulator_vrm_no_voltage_ops,
-	.hpm_min_load_uA = 30000,
-	.pmic_mode_map = pmic_mode_map_pmic5_ldo,
-	.of_map_mode = rpmh_regulator_pmic4_ldo_of_map_mode,
-};
-
 static const struct rpmh_vreg_hw_data pm6450_ldo_10ma_no_voltage = {
 	.regulator_type = VRM,
 	.ops = &rpmh_regulator_vrm_no_voltage_ops,
@@ -1616,20 +1642,39 @@ static const struct rpmh_vreg_hw_data pm6450_ldo_10ma_no_voltage = {
 	.of_map_mode = rpmh_regulator_pmic4_ldo_of_map_mode,
 };
 
+/* RPMh accepts millivolt requests within the board's permitted range. */
+static const struct rpmh_vreg_hw_data pm6450_ldo_30ma = {
+	.regulator_type = VRM,
+	.ops = &rpmh_regulator_vrm_drms_ops,
+	.hpm_min_load_uA = 30000,
+	.voltage_range_from_dt = true,
+	.pmic_mode_map = pmic_mode_map_pmic5_ldo,
+	.of_map_mode = rpmh_regulator_pmic4_ldo_of_map_mode,
+};
+
+static const struct rpmh_vreg_hw_data pm6450_ldo_10ma = {
+	.regulator_type = VRM,
+	.ops = &rpmh_regulator_vrm_drms_ops,
+	.hpm_min_load_uA = 10000,
+	.voltage_range_from_dt = true,
+	.pmic_mode_map = pmic_mode_map_pmic5_ldo,
+	.of_map_mode = rpmh_regulator_pmic4_ldo_of_map_mode,
+};
+
 static const struct rpmh_vreg_init_data pm6450_vreg_data[] = {
-	RPMH_VREG("ldo5", LDO, 5, &pm6450_ldo_30ma_no_voltage, NULL),
-	RPMH_VREG("ldo7", LDO, 7, &pmic5_nldo, NULL),
-	RPMH_VREG("ldo13", LDO, 13, &pm6450_ldo_30ma_no_voltage, NULL),
-	RPMH_VREG("ldo16", LDO, 16, &pm6450_ldo_30ma_no_voltage, NULL),
-	RPMH_VREG("ldo19", LDO, 19, &pm6450_ldo_10ma_no_voltage, NULL),
-	RPMH_VREG("ldo23", LDO, 23, &pm6450_ldo_10ma_no_voltage, NULL),
+	RPMH_VREG("ldo5", LDO, 5, &pm6450_ldo_30ma, NULL),
+	RPMH_VREG("ldo7", LDO, 7, &pm6450_ldo_30ma, NULL),
+	RPMH_VREG("ldo13", LDO, 13, &pm6450_ldo_30ma, NULL),
+	RPMH_VREG("ldo16", LDO, 16, &pm6450_ldo_30ma, NULL),
+	RPMH_VREG("ldo19", LDO, 19, &pm6450_ldo_10ma, NULL),
+	RPMH_VREG("ldo23", LDO, 23, &pm6450_ldo_10ma, NULL),
 	/*
 	 * UFS VCC is selected at power-on (2.4 V or 2.96 V) according to
 	 * the storage configuration. Preserve that selection and only vote
-	 * enable and mode; the other entries still need voltage models.
+	 * enable and mode; the other entries use constrained millivolt votes.
 	 */
 	RPMH_VREG("ldo24", LDO, 24, &pm6450_ldo_10ma_no_voltage, NULL),
-	RPMH_VREG("ldo25", LDO, 25, &pm6450_ldo_10ma_no_voltage, NULL),
+	RPMH_VREG("ldo25", LDO, 25, &pm6450_ldo_10ma, NULL),
 	{},
 };
 
