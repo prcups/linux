@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/* Diagnostic native-display regression over the explicit SMMU RAM baseline. */
+#include "sm7435-motorola-portov-minimal.dts"
+
+&mdss {
+	status = "okay";
+};
+
+&dispcc {
+	status = "okay";
+};
+
+&{/chosen/framebuffer@b8000000} {
+	status = "okay";
+};
+
+&apps_smmu {
+	/* MDSS must stop scanout before the DPU child acquires its domain. */
+	qcom,reclaim-smrs = <0x80 0x0>, <0x20 0x0>, <0x800 0x402>;
+};
