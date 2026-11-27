@@ -433,7 +433,7 @@
 			regulator-always-on;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-									   RPMH_REGULATOR_MODE_HPM>;
+						   RPMH_REGULATOR_MODE_HPM>;
 			regulator-allow-set-load;
 		};
 	};

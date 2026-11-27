@@ -477,12 +477,12 @@ static const struct regulator_ops rpmh_regulator_vrm_bypass_ops = {
 
 /* Control enable and mode without changing a firmware-selected voltage. */
 static const struct regulator_ops rpmh_regulator_vrm_no_voltage_ops = {
-	.enable = rpmh_regulator_enable,
-	.disable = rpmh_regulator_disable,
-	.is_enabled = rpmh_regulator_is_enabled,
-	.set_mode = rpmh_regulator_vrm_set_mode,
-	.get_mode = rpmh_regulator_vrm_get_mode,
-	.get_optimum_mode = rpmh_regulator_vrm_get_optimum_mode,
+	.enable			= rpmh_regulator_enable,
+	.disable		= rpmh_regulator_disable,
+	.is_enabled		= rpmh_regulator_is_enabled,
+	.set_mode		= rpmh_regulator_vrm_set_mode,
+	.get_mode		= rpmh_regulator_vrm_get_mode,
+	.get_optimum_mode	= rpmh_regulator_vrm_get_optimum_mode,
 };
 
 static const struct regulator_ops rpmh_regulator_enable_only_ops = {
