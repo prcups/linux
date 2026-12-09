@@ -605,6 +605,7 @@
 		vddxo-supply = <&bt_vdd_xo>;
 		qcom,local-bd-address-broken;
 		qcom,portov-probe-only;
+		qcom,portov-probe-stage = <3>;
 	};
 };
 

@@ -2547,30 +2547,61 @@ static int qca_serdev_probe(struct serdev_device *serdev)
 	
 	if (device_property_read_bool(&serdev->dev,
 				      "qcom,portov-probe-only")) {
-		err = qca_regulator_enable(qcadev);
-		if (!err)
-			err = serdev_device_open(serdev);
-		if (!err) {
-			u8 pulse = QCA_WCN3990_POWERON_PULSE;
-			unsigned int actual;
+		u8 pulse = QCA_WCN3990_POWERON_PULSE;
+		unsigned int actual;
+		u32 stage = 6;
 
-			actual = serdev_device_set_baudrate(serdev, 115200);
-			serdev_device_write_flush(serdev);
-			serdev_device_set_flow_control(serdev, false);
-			serdev_device_set_rts(serdev, false);
-			err = serdev_device_write_buf(serdev, &pulse, sizeof(pulse));
-			if (err == sizeof(pulse)) {
-				serdev_device_wait_until_sent(serdev, CMD_TRANS_TIMEOUT);
-				msleep(100);
-				err = 0;
-			}
-			serdev_device_set_flow_control(serdev, true);
-			serdev_device_set_rts(serdev, true);
-			dev_warn(&serdev->dev,
-				 "PORTOV_BT: direct power-on pulse baud=%u result=%d\n",
-				 actual, err);
-		}
-		return err;
+		device_property_read_u32(&serdev->dev,
+				 "qcom,portov-probe-stage", &stage);
+		dev_warn(&serdev->dev,
+			 "PORTOV_BT: stage=%u before regulator enable\n", stage);
+		err = qca_regulator_enable(qcadev);
+		dev_warn(&serdev->dev,
+			 "PORTOV_BT: stage=0 regulator result=%d\n", err);
+		if (err || stage == 0)
+			return err;
+
+		dev_warn(&serdev->dev, "PORTOV_BT: before serdev open\n");
+		err = serdev_device_open(serdev);
+		dev_warn(&serdev->dev,
+			 "PORTOV_BT: stage=1 open result=%d\n", err);
+		if (err || stage == 1)
+			return err;
+
+		dev_warn(&serdev->dev, "PORTOV_BT: before baud change\n");
+		actual = serdev_device_set_baudrate(serdev, 115200);
+		dev_warn(&serdev->dev,
+			 "PORTOV_BT: stage=2 baud=%u\n", actual);
+		if (stage == 2)
+			return 0;
+
+		serdev_device_write_flush(serdev);
+		dev_warn(&serdev->dev, "PORTOV_BT: before flow-control off\n");
+		serdev_device_set_flow_control(serdev, false);
+		dev_warn(&serdev->dev, "PORTOV_BT: stage=3 flow-control off\n");
+		if (stage == 3)
+			return 0;
+
+		dev_warn(&serdev->dev, "PORTOV_BT: before RTS low\n");
+		serdev_device_set_rts(serdev, false);
+		dev_warn(&serdev->dev, "PORTOV_BT: stage=4 RTS low\n");
+		if (stage == 4)
+			return 0;
+
+		dev_warn(&serdev->dev, "PORTOV_BT: before pulse enqueue\n");
+		err = serdev_device_write_buf(serdev, &pulse, sizeof(pulse));
+		dev_warn(&serdev->dev,
+			 "PORTOV_BT: stage=5 enqueue result=%d\n", err);
+		if (stage == 5 || err != sizeof(pulse))
+			return err == sizeof(pulse) ? 0 : err;
+
+		dev_warn(&serdev->dev, "PORTOV_BT: before wait-until-sent\n");
+		serdev_device_wait_until_sent(serdev, CMD_TRANS_TIMEOUT);
+		dev_warn(&serdev->dev, "PORTOV_BT: stage=6 wait complete\n");
+		msleep(100);
+		serdev_device_set_flow_control(serdev, true);
+		serdev_device_set_rts(serdev, true);
+		return 0;
 	}
 
 	err = hci_uart_register_device(&qcadev->serdev_hu, &qca_proto);
