@@ -867,29 +867,55 @@ static void qcom_geni_serial_start_tx_fifo(struct uart_port *uport)
 
 	if (device_property_read_bool(uport->dev,
 				      "qcom,portov-poll-tx-complete")) {
+		struct qcom_geni_serial_port *port = to_dev_port(uport);
 		struct tty_port *tport = &uport->state->port;
-		unsigned int pending = kfifo_len(&tport->xmit_fifo);
-		unsigned char c;
-		u32 status = 0;
-		int ret;
+		unsigned int total = 0;
+		u32 status;
 
-		if (!pending || qcom_geni_serial_main_active(uport))
-			return;
+		while (!kfifo_is_empty(&tport->xmit_fifo)) {
+			unsigned int pending = kfifo_len(&tport->xmit_fifo);
+			unsigned int chunk;
+			int ret;
 
-		qcom_geni_serial_setup_tx(uport, pending);
-		if (uart_fifo_out(uport, &c, 1) != 1)
-			return;
+			if (qcom_geni_serial_main_active(uport))
+				break;
 
-		writel(c, uport->membase + SE_GENI_TX_FIFOn);
-		wmb();
-		ret = readl_poll_timeout_atomic(
-			uport->membase + SE_GENI_M_IRQ_STATUS, status,
-			status & M_CMD_DONE_EN, 10, 100000);
-		dev_warn(uport->dev,
-			 "PORTOV_UART: polled TX byte=%02x ret=%d status=%08x\n",
-			 c, ret, status);
-		if (status)
-			writel(status, uport->membase + SE_GENI_M_IRQ_CLEAR);
+			chunk = min(pending,
+				    port->tx_fifo_depth * BYTES_PER_FIFO_WORD);
+			status = readl(uport->membase + SE_GENI_M_IRQ_STATUS);
+			if (status)
+				writel(status,
+				       uport->membase + SE_GENI_M_IRQ_CLEAR);
+
+			qcom_geni_serial_setup_tx(uport, chunk);
+			port->tx_remaining = chunk;
+			port->tx_queued = 0;
+			qcom_geni_serial_send_chunk_fifo(uport, chunk);
+			port->tx_queued = chunk;
+			wmb();
+
+			ret = readl_poll_timeout_atomic(
+				uport->membase + SE_GENI_M_IRQ_STATUS, status,
+				status & M_CMD_DONE_EN, 10, 100000);
+			if (status)
+				writel(status,
+				       uport->membase + SE_GENI_M_IRQ_CLEAR);
+			if (ret) {
+				dev_err(uport->dev,
+					"PORTOV_UART: polling TX timed out status=%08x remaining=%zu\n",
+					status, kfifo_len(&tport->xmit_fifo));
+				break;
+			}
+			total += chunk;
+		}
+
+		uport->icount.tx += total;
+		if (total)
+			dev_dbg(uport->dev,
+				"PORTOV_UART: polling TX complete bytes=%u\n",
+				total);
+		if (kfifo_len(&tport->xmit_fifo) < WAKEUP_CHARS)
+			uart_write_wakeup(uport);
 		return;
 	}
 
