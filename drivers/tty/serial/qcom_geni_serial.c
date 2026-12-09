@@ -1137,6 +1137,18 @@ static void qcom_geni_serial_start_rx_fifo(struct uart_port *uport)
 	geni_se_setup_s_cmd(&port->se, UART_START_READ, 0);
 
 	if (device_property_read_bool(uport->dev,
+				      "qcom,portov-rx-data-irqs-only")) {
+		irq_en = readl(uport->membase + SE_GENI_S_IRQ_STATUS);
+		if (irq_en)
+			writel(irq_en, uport->membase + SE_GENI_S_IRQ_CLEAR);
+		irq_en = S_RX_FIFO_WATERMARK_EN | S_RX_FIFO_LAST_EN;
+		writel(irq_en, uport->membase + SE_GENI_S_IRQ_EN);
+		dev_warn_once(uport->dev,
+			      "PORTOV_UART: only RX FIFO data IRQs enabled\n");
+		return;
+	}
+
+	if (device_property_read_bool(uport->dev,
 				      "qcom,portov-suppress-rx-irq")) {
 		dev_warn_once(uport->dev,
 			      "PORTOV_UART: RX FIFO IRQ suppressed\n");
