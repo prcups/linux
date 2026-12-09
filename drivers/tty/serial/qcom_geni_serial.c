@@ -866,6 +866,30 @@ static void qcom_geni_serial_start_tx_fifo(struct uart_port *uport)
 	u32 irq_en;
 
 	if (device_property_read_bool(uport->dev,
+				      "qcom,portov-write-fifo-noirq")) {
+		struct tty_port *tport = &uport->state->port;
+		unsigned int pending = kfifo_len(&tport->xmit_fifo);
+		unsigned char c;
+
+		if (!pending || qcom_geni_serial_main_active(uport))
+			return;
+
+		dev_warn(uport->dev,
+			 "PORTOV_UART: before setup+FIFO write pending=%u\n",
+			 pending);
+		qcom_geni_serial_setup_tx(uport, pending);
+		if (uart_fifo_out(uport, &c, 1) == 1) {
+			dev_warn(uport->dev,
+				 "PORTOV_UART: before FIFO MMIO byte=%02x\n", c);
+			writel(c, uport->membase + SE_GENI_TX_FIFOn);
+			wmb();
+			dev_warn(uport->dev,
+				 "PORTOV_UART: FIFO MMIO write returned\n");
+		}
+		return;
+	}
+
+	if (device_property_read_bool(uport->dev,
 				      "qcom,portov-setup-tx-only")) {
 		struct tty_port *tport = &uport->state->port;
 		unsigned int pending = kfifo_len(&tport->xmit_fifo);
