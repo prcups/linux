@@ -907,6 +907,26 @@ static void qcom_geni_serial_start_tx_fifo(struct uart_port *uport)
 				break;
 			}
 			total += chunk;
+
+#ifdef CONFIG_SERIAL_QCOM_GENI_CONSOLE
+			if (device_property_read_bool(uport->dev,
+					      "qcom,portov-poll-rx-after-tx")) {
+				u32 s_status;
+
+				ret = readl_poll_timeout_atomic(
+					uport->membase + SE_GENI_S_IRQ_STATUS,
+					s_status,
+					s_status & (S_RX_FIFO_WATERMARK_EN |
+						    S_RX_FIFO_LAST_EN),
+					10, 250000);
+				if (!ret)
+					qcom_geni_serial_poll_rx_fifo_locked(uport);
+				else
+					dev_warn_ratelimited(uport->dev,
+						"PORTOV_UART: RX poll after TX timed out status=%08x\n",
+						s_status);
+			}
+#endif
 		}
 
 		uport->icount.tx += total;
