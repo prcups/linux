@@ -866,6 +866,34 @@ static void qcom_geni_serial_start_tx_fifo(struct uart_port *uport)
 	u32 irq_en;
 
 	if (device_property_read_bool(uport->dev,
+				      "qcom,portov-poll-tx-complete")) {
+		struct tty_port *tport = &uport->state->port;
+		unsigned int pending = kfifo_len(&tport->xmit_fifo);
+		unsigned char c;
+		u32 status = 0;
+		int ret;
+
+		if (!pending || qcom_geni_serial_main_active(uport))
+			return;
+
+		qcom_geni_serial_setup_tx(uport, pending);
+		if (uart_fifo_out(uport, &c, 1) != 1)
+			return;
+
+		writel(c, uport->membase + SE_GENI_TX_FIFOn);
+		wmb();
+		ret = readl_poll_timeout_atomic(
+			uport->membase + SE_GENI_M_IRQ_STATUS, status,
+			status & M_CMD_DONE_EN, 10, 100000);
+		dev_warn(uport->dev,
+			 "PORTOV_UART: polled TX byte=%02x ret=%d status=%08x\n",
+			 c, ret, status);
+		if (status)
+			writel(status, uport->membase + SE_GENI_M_IRQ_CLEAR);
+		return;
+	}
+
+	if (device_property_read_bool(uport->dev,
 				      "qcom,portov-write-fifo-noirq")) {
 		struct tty_port *tport = &uport->state->port;
 		unsigned int pending = kfifo_len(&tport->xmit_fifo);
