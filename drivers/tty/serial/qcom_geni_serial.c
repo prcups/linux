@@ -170,6 +170,8 @@ static void __qcom_geni_serial_cancel_tx_cmd(struct uart_port *uport);
 static void qcom_geni_serial_cancel_tx_cmd(struct uart_port *uport);
 static int qcom_geni_serial_port_setup(struct uart_port *uport);
 static void qcom_geni_serial_start_tx_fifo(struct uart_port *uport);
+static void qcom_geni_serial_send_chunk_fifo(struct uart_port *uport,
+					     unsigned int chunk);
 static void qcom_geni_serial_resume_tx(struct uart_port *uport);
 
 static inline struct qcom_geni_serial_port *to_dev_port(struct uart_port *uport)
@@ -864,9 +866,38 @@ static void qcom_geni_serial_start_tx_fifo(struct uart_port *uport)
 	u32 irq_en;
 
 	if (device_property_read_bool(uport->dev,
-				      "qcom,portov-suppress-tx-irq")) {
+				      "qcom,portov-prime-tx-fifo")) {
+		struct qcom_geni_serial_port *port = to_dev_port(uport);
+		struct tty_port *tport = &uport->state->port;
+		unsigned int pending = kfifo_len(&tport->xmit_fifo);
+		unsigned int chunk;
+
+		if (!pending || qcom_geni_serial_main_active(uport))
+			return;
+
+		chunk = min(pending, port->tx_fifo_depth * BYTES_PER_FIFO_WORD);
+		irq_en = readl(uport->membase + SE_GENI_M_IRQ_EN);
+		irq_en |= M_CMD_DONE_EN;
+		writel(M_CMD_DONE_EN, uport->membase + SE_GENI_M_IRQ_CLEAR);
+		writel(irq_en, uport->membase + SE_GENI_M_IRQ_EN);
+
+		qcom_geni_serial_setup_tx(uport, pending);
+		port->tx_remaining = pending;
+		port->tx_queued = 0;
+		qcom_geni_serial_send_chunk_fifo(uport, chunk);
+		port->tx_queued += chunk;
+		wmb();
+
+		if (port->tx_remaining) {
+			irq_en |= M_TX_FIFO_WATERMARK_EN;
+			writel(DEF_TX_WM,
+			       uport->membase + SE_GENI_TX_WATERMARK_REG);
+			writel(irq_en, uport->membase + SE_GENI_M_IRQ_EN);
+		}
+
 		dev_warn(uport->dev,
-			 "PORTOV_UART: TX queued with watermark IRQ suppressed\n");
+			 "PORTOV_UART: primed FIFO pending=%u chunk=%u remaining=%u\n",
+			 pending, chunk, port->tx_remaining);
 		return;
 	}
 
