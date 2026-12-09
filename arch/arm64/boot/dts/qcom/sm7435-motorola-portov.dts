@@ -104,8 +104,9 @@
 	};
 
 	wifi@22800000 {
-		compatible = "qcom,adrastea-wifi";
+		compatible = "qcom,wcn3990-wifi";
 		reg = <0x0 0x22800000 0x0 0x800000>;
+		reg-names = "membase";
 		qcom,rproc = <&remoteproc_wpss>;
 		iommus = <&apps_smmu 0x4c0 0x1>;
 		interrupts = <GIC_SPI 389 IRQ_TYPE_EDGE_RISING>,
@@ -120,9 +121,6 @@
 			     <GIC_SPI 451 IRQ_TYPE_EDGE_RISING>,
 			     <GIC_SPI 453 IRQ_TYPE_EDGE_RISING>,
 			     <GIC_SPI 454 IRQ_TYPE_EDGE_RISING>;
-		interrupt-names = "ce0", "ce1", "ce2", "ce3",
-				  "ce4", "ce5", "ce6", "ce7",
-				  "ce8", "ce9", "ce10", "ce11";
 		memory-region = <&wlan_fw_mem>;
 		qcom,smem-states = <&wlan_smp2p_out 0>;
 		qcom,smem-state-names = "wlan-smp2p-out";

@@ -57,6 +57,7 @@ enum ath10k_snoc_flags {
 struct clk_bulk_data;
 struct pwrseq_desc;
 struct regulator_bulk_data;
+struct rproc;
 
 struct ath10k_snoc {
 	struct platform_device *dev;
@@ -82,6 +83,8 @@ struct ath10k_snoc {
 	struct clk_bulk_data *clks;
 	size_t num_clks;
 	struct ath10k_qmi *qmi;
+	struct rproc *tgt_rproc;
+	bool rproc_booted;
 	struct notifier_block nb;
 	void *notifier;
 	unsigned long flags;

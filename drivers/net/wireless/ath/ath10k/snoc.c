@@ -15,6 +15,7 @@
 #include <linux/property.h>
 #include <linux/pwrseq/consumer.h>
 #include <linux/regulator/consumer.h>
+#include <linux/remoteproc.h>
 #include <linux/remoteproc/qcom_rproc.h>
 #include <linux/of_reserved_mem.h>
 #include <linux/iommu.h>
@@ -1860,22 +1861,55 @@ static int ath10k_snoc_probe(struct platform_device *pdev)
 		goto err_free_irq;
 	}
 
+	{
+		phandle rproc_phandle;
+
+		ret = of_property_read_u32(dev->of_node, "qcom,rproc",
+					   &rproc_phandle);
+		if (ret) {
+			ath10k_err(ar, "failed to get q6 rproc phandle: %d\n",
+				   ret);
+			goto err_fw_deinit;
+		}
+
+		ar_snoc->tgt_rproc = rproc_get_by_phandle(rproc_phandle);
+		if (!ar_snoc->tgt_rproc) {
+			ret = -EPROBE_DEFER;
+			goto err_fw_deinit;
+		}
+	}
+
 	ret = ath10k_qmi_init(ar, msa_size);
 	if (ret) {
 		ath10k_warn(ar, "failed to register wlfw qmi client: %d\n", ret);
-		goto err_fw_deinit;
+		goto err_rproc_put;
 	}
+
+	ret = rproc_boot(ar_snoc->tgt_rproc);
+	if (ret) {
+		ath10k_err(ar, "failed to boot WPSS remote processor: %d\n", ret);
+		goto err_qmi_deinit;
+	}
+	ar_snoc->rproc_booted = true;
 
 	ret = ath10k_modem_init(ar);
 	if (ret)
-		goto err_qmi_deinit;
+		goto err_rproc_shutdown;
 
 	ath10k_dbg(ar, ATH10K_DBG_SNOC, "snoc probe\n");
 
 	return 0;
 
+err_rproc_shutdown:
+	if (ar_snoc->rproc_booted) {
+		rproc_shutdown(ar_snoc->tgt_rproc);
+		ar_snoc->rproc_booted = false;
+	}
 err_qmi_deinit:
 	ath10k_qmi_deinit(ar);
+err_rproc_put:
+	rproc_put(ar_snoc->tgt_rproc);
+	ar_snoc->tgt_rproc = NULL;
 
 err_fw_deinit:
 	ath10k_fw_deinit(ar);
@@ -1906,6 +1940,12 @@ static int ath10k_snoc_free_resources(struct ath10k *ar)
 	ath10k_snoc_release_resource(ar);
 	ath10k_modem_deinit(ar);
 	ath10k_qmi_deinit(ar);
+	if (ar_snoc->rproc_booted) {
+		rproc_shutdown(ar_snoc->tgt_rproc);
+		ar_snoc->rproc_booted = false;
+	}
+	rproc_put(ar_snoc->tgt_rproc);
+	ar_snoc->tgt_rproc = NULL;
 	ath10k_core_destroy(ar);
 
 	return 0;
