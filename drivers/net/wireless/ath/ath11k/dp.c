@@ -874,6 +874,9 @@ void ath11k_dp_pdev_free(struct ath11k_base *ab)
 	struct ath11k *ar;
 	int i;
 
+	if (ab->hw_params.adrastea)
+		return;
+
 	timer_delete_sync(&ab->mon_reap_timer);
 
 	for (i = 0; i < ab->num_radios; i++) {
@@ -913,6 +916,9 @@ int ath11k_dp_pdev_alloc(struct ath11k_base *ab)
 	struct ath11k *ar;
 	int ret;
 	int i;
+
+	if (ab->hw_params.adrastea)
+		return 0;
 
 	/* TODO:Per-pdev rx ring unlike tx ring which is mapped to different AC's */
 	for (i = 0; i < ab->num_radios; i++) {
@@ -1025,6 +1031,9 @@ void ath11k_dp_free(struct ath11k_base *ab)
 	struct ath11k_dp *dp = &ab->dp;
 	int i;
 
+	if (ab->hw_params.adrastea)
+		return;
+
 	ath11k_dp_link_desc_cleanup(ab, dp->link_desc_banks,
 				    HAL_WBM_IDLE_LINK, &dp->wbm_idle_ring);
 
@@ -1055,6 +1064,13 @@ int ath11k_dp_alloc(struct ath11k_base *ab)
 	int i;
 
 	dp->ab = ab;
+
+	/* Adrastea uses the legacy HTT data path.  Do not touch ath11k's
+	 * WBM/TCL/REO SRNG blocks while the legacy backend is being attached.
+	 * The HTC HTT endpoint is connected later by ath11k_core_start().
+	 */
+	if (ab->hw_params.adrastea)
+		return 0;
 
 	INIT_LIST_HEAD(&dp->reo_cmd_list);
 	INIT_LIST_HEAD(&dp->reo_cmd_cache_flush_list);

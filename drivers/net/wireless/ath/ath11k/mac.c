@@ -4216,7 +4216,8 @@ static int ath11k_mac_op_hw_scan(struct ieee80211_hw *hw,
 	 * regdomain can be determined with the scan results of the
 	 * regular scan.
 	 */
-	if (ar->state_11d == ATH11K_11D_PREPARING &&
+	if (!ar->ab->hw_params.adrastea &&
+	    ar->state_11d == ATH11K_11D_PREPARING &&
 	    test_bit(WMI_TLV_SERVICE_SUPPORT_11D_FOR_HOST_SCAN,
 		     ar->ab->wmi_ab.svc_map))
 		ath11k_mac_11d_scan_start(ar, arvif->vdev_id);
@@ -4348,7 +4349,8 @@ exit:
 
 	mutex_unlock(&ar->conf_mutex);
 
-	if (ar->state_11d == ATH11K_11D_PREPARING)
+	if (!ar->ab->hw_params.adrastea &&
+	    ar->state_11d == ATH11K_11D_PREPARING)
 		ath11k_mac_11d_scan_start(ar, arvif->vdev_id);
 
 	return ret;
@@ -6692,19 +6694,26 @@ static int ath11k_mac_op_start(struct ieee80211_hw *hw)
 		goto err;
 	}
 
-	ret = ath11k_dp_tx_htt_h2t_ppdu_stats_req(ar,
+	if (ab->hw_rev != ATH11K_HW_ADRASTEA_HW10) {
+		ret = ath11k_dp_tx_htt_h2t_ppdu_stats_req(ar,
 						  HTT_PPDU_STATS_TAG_DEFAULT);
-	if (ret) {
-		ath11k_err(ab, "failed to req ppdu stats: %d\n", ret);
-		goto err;
-	}
+		if (ret) {
+			ath11k_err(ab, "failed to req ppdu stats: %d\n", ret);
+			goto err;
+		}
 
-	ret = ath11k_wmi_pdev_set_param(ar, WMI_PDEV_PARAM_MESH_MCAST_ENABLE,
+		ret = ath11k_wmi_pdev_set_param(ar,
+					WMI_PDEV_PARAM_MESH_MCAST_ENABLE,
 					1, pdev->pdev_id);
-
-	if (ret) {
-		ath11k_err(ar->ab, "failed to enable MESH MCAST ENABLE: (%d\n", ret);
-		goto err;
+		if (ret) {
+			ath11k_err(ar->ab,
+				   "failed to enable MESH MCAST ENABLE: (%d\n",
+				   ret);
+			goto err;
+		}
+	} else {
+		ath11k_info(ab,
+			    "Adrastea skipping ath11k PPDU stats and mesh multicast setup\n");
 	}
 
 	__ath11k_set_antenna(ar, ar->cfg_tx_chainmask, ar->cfg_rx_chainmask);
@@ -6722,15 +6731,20 @@ static int ath11k_mac_op_start(struct ieee80211_hw *hw)
 	/* Configure monitor status ring with default rx_filter to get rx status
 	 * such as rssi, rx_duration.
 	 */
-	ret = ath11k_mac_config_mon_status_default(ar, true);
-	if (ret) {
-		ath11k_err(ab, "failed to configure monitor status ring with default rx_filter: (%d)\n",
-			   ret);
-		goto err;
-	}
+	if (ab->hw_rev != ATH11K_HW_ADRASTEA_HW10) {
+		ret = ath11k_mac_config_mon_status_default(ar, true);
+		if (ret) {
+			ath11k_err(ab, "failed to configure monitor status ring with default rx_filter: (%d)\n",
+				   ret);
+			goto err;
+		}
 
-	/* Configure the hash seed for hash based reo dest ring selection */
-	ath11k_wmi_pdev_lro_cfg(ar, ar->pdev->pdev_id);
+		/* Configure the hash seed for hash based reo dest ring selection */
+		ath11k_wmi_pdev_lro_cfg(ar, ar->pdev->pdev_id);
+	} else {
+		ath11k_info(ab,
+			    "Adrastea skipping SRNG monitor and LRO setup\n");
+	}
 
 	/* allow device to enter IMPS */
 	if (ab->hw_params.idle_ps) {
@@ -10209,7 +10223,8 @@ static int ath11k_mac_setup_channels_rates(struct ath11k *ar,
 	}
 
 	if (supported_bands & WMI_HOST_WLAN_5G_CAP) {
-		if (reg_cap->high_5ghz_chan >= ATH11K_MIN_6G_FREQ) {
+		if (ar->ab->hw_rev != ATH11K_HW_ADRASTEA_HW10 &&
+		    reg_cap->high_5ghz_chan >= ATH11K_MIN_6G_FREQ) {
 			channels = kmemdup(ath11k_6ghz_channels,
 					   sizeof(ath11k_6ghz_channels), GFP_KERNEL);
 			if (!channels) {
@@ -10478,25 +10493,42 @@ static int __ath11k_mac_register(struct ath11k *ar)
 
 	ret = ath11k_mac_setup_channels_rates(ar,
 					      cap->supported_bands);
-	if (ret)
+	if (ret) {
+		ath11k_err(ab, "Adrastea channel/rate setup failed: %d bands 0x%x\n",
+			   ret, cap->supported_bands);
 		goto err;
+	}
+	ath11k_info(ab,
+		    "Adrastea channel/rate setup complete: 2GHz %p 5GHz %p 6GHz %p\n",
+		    ar->hw->wiphy->bands[NL80211_BAND_2GHZ],
+		    ar->hw->wiphy->bands[NL80211_BAND_5GHZ],
+		    ar->hw->wiphy->bands[NL80211_BAND_6GHZ]);
 
 	wiphy_read_of_freq_limits(ar->hw->wiphy);
 	ath11k_mac_setup_ht_vht_cap(ar, cap, &ht_cap);
-	ath11k_mac_setup_he_cap(ar, cap);
+	if (ab->hw_rev != ATH11K_HW_ADRASTEA_HW10)
+		ath11k_mac_setup_he_cap(ar, cap);
+	else
+		ath11k_info(ab, "Adrastea skipping unsupported HE capabilities\n");
 
 	ret = ath11k_mac_setup_iface_combinations(ar);
 	if (ret) {
 		ath11k_err(ar->ab, "failed to setup interface combinations: %d\n", ret);
 		goto err_free_channels;
 	}
+	ath11k_info(ab,
+		    "Adrastea interface combinations complete: modes 0x%x combinations %u tx chain 0x%x rx chain 0x%x\n",
+		    ab->hw_params.interface_modes,
+		    ar->hw->wiphy->n_iface_combinations,
+		    cap->tx_chain_mask, cap->rx_chain_mask);
 
 	ar->hw->wiphy->available_antennas_rx = cap->rx_chain_mask;
 	ar->hw->wiphy->available_antennas_tx = cap->tx_chain_mask;
 
 	ar->hw->wiphy->interface_modes = ab->hw_params.interface_modes;
 
-	if (ab->hw_params.single_pdev_only && ar->supports_6ghz)
+	if (ab->hw_params.single_pdev_only &&
+	    (ar->supports_6ghz || ab->hw_params.adrastea))
 		ieee80211_hw_set(ar->hw, SINGLE_SCAN_ON_ALL_BANDS);
 
 	if (ab->hw_params.supports_multi_bssid) {
@@ -10648,6 +10680,11 @@ static int __ath11k_mac_register(struct ath11k *ar)
 	    ab->hw_params.bios_sar_capa)
 		ar->hw->wiphy->sar_capa = ab->hw_params.bios_sar_capa;
 
+	ath11k_info(ab,
+		    "Adrastea calling ieee80211_register_hw perm MAC %pM modes 0x%x queues %u offchannel %u queue-control %d\n",
+		    ar->hw->wiphy->perm_addr, ar->hw->wiphy->interface_modes,
+		    ar->hw->queues, ar->hw->offchannel_tx_hw_queue,
+		    ieee80211_hw_check(ar->hw, QUEUE_CONTROL));
 	ret = ieee80211_register_hw(ar->hw);
 	if (ret) {
 		ath11k_err(ar->ab, "ieee80211 registration failed: %d\n", ret);
@@ -10734,6 +10771,12 @@ int ath11k_mac_register(struct ath11k_base *ab)
 			else
 				ether_addr_copy(ar->mac_addr, mac_addr);
 			ar->mac_addr[4] += i;
+		}
+
+		if (!is_valid_ether_addr(ar->mac_addr)) {
+			ath11k_warn(ab,
+				    "invalid MAC address; choosing random for registration probe\n");
+			eth_random_addr(ar->mac_addr);
 		}
 
 		idr_init(&ar->txmgmt_idr);

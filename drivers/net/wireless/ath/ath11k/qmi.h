@@ -306,6 +306,13 @@ struct qmi_wlfw_fw_init_done_ind_msg_v01 {
 #define QMI_WLANFW_CAP_RESP_V01				0x0024
 #define QMI_WLANFW_DEVICE_INFO_REQ_V01			0x004C
 #define QMI_WLANFW_DEVICE_INFO_REQ_MSG_V01_MAX_LEN	0
+#define QMI_WLANFW_MSA_INFO_REQ_V01			0x002D
+#define QMI_WLANFW_MSA_INFO_REQ_MSG_V01_MAX_LEN		18
+#define QMI_WLANFW_MSA_INFO_RESP_MSG_V01_MAX_LEN		37
+#define QMI_WLANFW_MSA_READY_REQ_V01			0x002E
+#define QMI_WLANFW_MSA_READY_REQ_MSG_V01_MAX_LEN		0
+#define QMI_WLANFW_MSA_READY_RESP_MSG_V01_MAX_LEN	7
+#define ATH11K_QMI_MAX_MSA_REGIONS_V01			2
 
 enum qmi_wlanfw_pipedir_enum_v01 {
 	QMI_WLFW_PIPEDIR_NONE_V01 = 0,
@@ -341,6 +348,26 @@ struct qmi_wlanfw_memory_region_info_s_v01 {
 	u64 region_addr;
 	u32 size;
 	u8 secure_flag;
+};
+
+struct qmi_wlanfw_msa_info_req_msg_v01 {
+	u64 msa_addr;
+	u32 size;
+};
+
+struct qmi_wlanfw_msa_info_resp_msg_v01 {
+	struct qmi_response_type_v01 resp;
+	u32 mem_region_info_len;
+	struct qmi_wlanfw_memory_region_info_s_v01
+		mem_region_info[ATH11K_QMI_MAX_MSA_REGIONS_V01];
+};
+
+struct qmi_wlanfw_msa_ready_req_msg_v01 {
+	char placeholder;
+};
+
+struct qmi_wlanfw_msa_ready_resp_msg_v01 {
+	struct qmi_response_type_v01 resp;
 };
 
 struct qmi_wlanfw_rf_chip_info_s_v01 {
@@ -436,6 +463,21 @@ struct qmi_wlanfw_bdf_download_req_msg_v01 {
 };
 
 struct qmi_wlanfw_bdf_download_resp_msg_v01 {
+	struct qmi_response_type_v01 resp;
+};
+
+#define QMI_WLANFW_CAL_REPORT_REQ_V01			0x0026
+#define QMI_WLANFW_CAL_REPORT_REQ_MSG_V01_MAX_LEN	36
+#define QMI_WLANFW_CAL_REPORT_RESP_MSG_V01_MAX_LEN	7
+#define ATH11K_QMI_MAX_CAL_V01				5
+
+struct qmi_wlanfw_cal_report_req_msg_v01 {
+	u32 meta_data_len;
+	enum qmi_wlanfw_cal_temp_id_enum_v01
+		meta_data[ATH11K_QMI_MAX_CAL_V01];
+};
+
+struct qmi_wlanfw_cal_report_resp_msg_v01 {
 	struct qmi_response_type_v01 resp;
 };
 

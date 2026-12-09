@@ -761,6 +761,127 @@ static const struct qmi_elem_info qmi_wlanfw_device_info_req_msg_v01_ei[] = {
 	},
 };
 
+static const struct qmi_elem_info qmi_wlanfw_memory_region_info_s_v01_ei[] = {
+	{
+		.data_type = QMI_UNSIGNED_8_BYTE,
+		.elem_len = 1,
+		.elem_size = sizeof(u64),
+		.array_type = NO_ARRAY,
+		.tlv_type = 0,
+		.offset = offsetof(struct qmi_wlanfw_memory_region_info_s_v01,
+				   region_addr),
+	},
+	{
+		.data_type = QMI_UNSIGNED_4_BYTE,
+		.elem_len = 1,
+		.elem_size = sizeof(u32),
+		.array_type = NO_ARRAY,
+		.tlv_type = 0,
+		.offset = offsetof(struct qmi_wlanfw_memory_region_info_s_v01,
+				   size),
+	},
+	{
+		.data_type = QMI_UNSIGNED_1_BYTE,
+		.elem_len = 1,
+		.elem_size = sizeof(u8),
+		.array_type = NO_ARRAY,
+		.tlv_type = 0,
+		.offset = offsetof(struct qmi_wlanfw_memory_region_info_s_v01,
+				   secure_flag),
+	},
+	{
+		.data_type = QMI_EOTI,
+		.array_type = NO_ARRAY,
+		.tlv_type = QMI_COMMON_TLV_TYPE,
+	},
+};
+
+static const struct qmi_elem_info qmi_wlanfw_msa_info_req_msg_v01_ei[] = {
+	{
+		.data_type = QMI_UNSIGNED_8_BYTE,
+		.elem_len = 1,
+		.elem_size = sizeof(u64),
+		.array_type = NO_ARRAY,
+		.tlv_type = 0x01,
+		.offset = offsetof(struct qmi_wlanfw_msa_info_req_msg_v01,
+				   msa_addr),
+	},
+	{
+		.data_type = QMI_UNSIGNED_4_BYTE,
+		.elem_len = 1,
+		.elem_size = sizeof(u32),
+		.array_type = NO_ARRAY,
+		.tlv_type = 0x02,
+		.offset = offsetof(struct qmi_wlanfw_msa_info_req_msg_v01, size),
+	},
+	{
+		.data_type = QMI_EOTI,
+		.array_type = NO_ARRAY,
+		.tlv_type = QMI_COMMON_TLV_TYPE,
+	},
+};
+
+static const struct qmi_elem_info qmi_wlanfw_msa_info_resp_msg_v01_ei[] = {
+	{
+		.data_type = QMI_STRUCT,
+		.elem_len = 1,
+		.elem_size = sizeof(struct qmi_response_type_v01),
+		.array_type = NO_ARRAY,
+		.tlv_type = 0x02,
+		.offset = offsetof(struct qmi_wlanfw_msa_info_resp_msg_v01, resp),
+		.ei_array = qmi_response_type_v01_ei,
+	},
+	{
+		.data_type = QMI_DATA_LEN,
+		.elem_len = 1,
+		.elem_size = sizeof(u8),
+		.array_type = NO_ARRAY,
+		.tlv_type = 0x03,
+		.offset = offsetof(struct qmi_wlanfw_msa_info_resp_msg_v01,
+				   mem_region_info_len),
+	},
+	{
+		.data_type = QMI_STRUCT,
+		.elem_len = ATH11K_QMI_MAX_MSA_REGIONS_V01,
+		.elem_size = sizeof(struct qmi_wlanfw_memory_region_info_s_v01),
+		.array_type = VAR_LEN_ARRAY,
+		.tlv_type = 0x03,
+		.offset = offsetof(struct qmi_wlanfw_msa_info_resp_msg_v01,
+				   mem_region_info),
+		.ei_array = qmi_wlanfw_memory_region_info_s_v01_ei,
+	},
+	{
+		.data_type = QMI_EOTI,
+		.array_type = NO_ARRAY,
+		.tlv_type = QMI_COMMON_TLV_TYPE,
+	},
+};
+
+static const struct qmi_elem_info qmi_wlanfw_msa_ready_req_msg_v01_ei[] = {
+	{
+		.data_type = QMI_EOTI,
+		.array_type = NO_ARRAY,
+		.tlv_type = QMI_COMMON_TLV_TYPE,
+	},
+};
+
+static const struct qmi_elem_info qmi_wlanfw_msa_ready_resp_msg_v01_ei[] = {
+	{
+		.data_type = QMI_STRUCT,
+		.elem_len = 1,
+		.elem_size = sizeof(struct qmi_response_type_v01),
+		.array_type = NO_ARRAY,
+		.tlv_type = 0x02,
+		.offset = offsetof(struct qmi_wlanfw_msa_ready_resp_msg_v01, resp),
+		.ei_array = qmi_response_type_v01_ei,
+	},
+	{
+		.data_type = QMI_EOTI,
+		.array_type = NO_ARRAY,
+		.tlv_type = QMI_COMMON_TLV_TYPE,
+	},
+};
+
 static const struct qmi_elem_info qmi_wlfw_device_info_resp_msg_v01_ei[] = {
 	{
 		.data_type	= QMI_STRUCT,
@@ -1251,6 +1372,50 @@ static const struct qmi_elem_info qmi_wlanfw_bdf_download_resp_msg_v01_ei[] = {
 		.data_type	= QMI_EOTI,
 		.array_type	= NO_ARRAY,
 		.tlv_type	= QMI_COMMON_TLV_TYPE,
+	},
+};
+
+static const struct qmi_elem_info qmi_wlanfw_cal_report_req_msg_v01_ei[] = {
+	{
+		.data_type = QMI_DATA_LEN,
+		.elem_len = 1,
+		.elem_size = sizeof(u8),
+		.array_type = NO_ARRAY,
+		.tlv_type = 0x01,
+		.offset = offsetof(struct qmi_wlanfw_cal_report_req_msg_v01,
+				   meta_data_len),
+	},
+	{
+		.data_type = QMI_SIGNED_4_BYTE_ENUM,
+		.elem_len = ATH11K_QMI_MAX_CAL_V01,
+		.elem_size = sizeof(enum qmi_wlanfw_cal_temp_id_enum_v01),
+		.array_type = VAR_LEN_ARRAY,
+		.tlv_type = 0x01,
+		.offset = offsetof(struct qmi_wlanfw_cal_report_req_msg_v01,
+				   meta_data),
+	},
+	{
+		.data_type = QMI_EOTI,
+		.array_type = NO_ARRAY,
+		.tlv_type = QMI_COMMON_TLV_TYPE,
+	},
+};
+
+static const struct qmi_elem_info qmi_wlanfw_cal_report_resp_msg_v01_ei[] = {
+	{
+		.data_type = QMI_STRUCT,
+		.elem_len = 1,
+		.elem_size = sizeof(struct qmi_response_type_v01),
+		.array_type = NO_ARRAY,
+		.tlv_type = 0x02,
+		.offset = offsetof(struct qmi_wlanfw_cal_report_resp_msg_v01,
+				   resp),
+		.ei_array = qmi_response_type_v01_ei,
+	},
+	{
+		.data_type = QMI_EOTI,
+		.array_type = NO_ARRAY,
+		.tlv_type = QMI_COMMON_TLV_TYPE,
 	},
 };
 
@@ -1790,6 +1955,128 @@ out:
 	return ret;
 }
 
+static int ath11k_qmi_msa_info_send(struct ath11k_base *ab)
+{
+	struct qmi_wlanfw_msa_info_req_msg_v01 req = {};
+	struct qmi_wlanfw_msa_info_resp_msg_v01 resp = {};
+	struct qmi_txn txn;
+	int ret;
+	int i;
+
+	req.msa_addr = 0x82a00000;
+	req.size = 0x300000;
+
+	ret = qmi_txn_init(&ab->qmi.handle, &txn,
+			   qmi_wlanfw_msa_info_resp_msg_v01_ei, &resp);
+	if (ret < 0)
+		return ret;
+
+	ret = qmi_send_request(&ab->qmi.handle, NULL, &txn,
+			       QMI_WLANFW_MSA_INFO_REQ_V01,
+			       QMI_WLANFW_MSA_INFO_REQ_MSG_V01_MAX_LEN,
+			       qmi_wlanfw_msa_info_req_msg_v01_ei, &req);
+	if (ret < 0) {
+		qmi_txn_cancel(&txn);
+		return ret;
+	}
+
+	ret = qmi_txn_wait(&txn,
+			   msecs_to_jiffies(ATH11K_QMI_WLANFW_TIMEOUT_MS));
+	if (ret < 0)
+		return ret;
+
+	if (resp.resp.result != QMI_RESULT_SUCCESS_V01) {
+		ath11k_warn(ab, "MSA info rejected: %u %u\n",
+			    resp.resp.result, resp.resp.error);
+		return -EIO;
+	}
+
+	if (resp.mem_region_info_len > ATH11K_QMI_MAX_MSA_REGIONS_V01) {
+		ath11k_warn(ab, "invalid MSA region count: %u\n",
+			    resp.mem_region_info_len);
+		return -EINVAL;
+	}
+
+	for (i = 0; i < resp.mem_region_info_len; i++)
+		ath11k_dbg(ab, ATH11K_DBG_QMI,
+			   "MSA region %d: pa %llx size %x secure %u\n", i,
+			   resp.mem_region_info[i].region_addr,
+			   resp.mem_region_info[i].size,
+			   resp.mem_region_info[i].secure_flag);
+
+	return 0;
+}
+
+static int ath11k_qmi_msa_ready_send(struct ath11k_base *ab)
+{
+	struct qmi_wlanfw_msa_ready_req_msg_v01 req = {};
+	struct qmi_wlanfw_msa_ready_resp_msg_v01 resp = {};
+	struct qmi_txn txn;
+	int ret;
+
+	ret = qmi_txn_init(&ab->qmi.handle, &txn,
+			   qmi_wlanfw_msa_ready_resp_msg_v01_ei, &resp);
+	if (ret < 0)
+		return ret;
+
+	ret = qmi_send_request(&ab->qmi.handle, NULL, &txn,
+			       QMI_WLANFW_MSA_READY_REQ_V01,
+			       QMI_WLANFW_MSA_READY_REQ_MSG_V01_MAX_LEN,
+			       qmi_wlanfw_msa_ready_req_msg_v01_ei, &req);
+	if (ret < 0) {
+		qmi_txn_cancel(&txn);
+		return ret;
+	}
+
+	ret = qmi_txn_wait(&txn,
+			   msecs_to_jiffies(ATH11K_QMI_WLANFW_TIMEOUT_MS));
+	if (ret < 0)
+		return ret;
+
+	if (resp.resp.result != QMI_RESULT_SUCCESS_V01) {
+		ath11k_warn(ab, "MSA ready rejected: %u %u\n",
+			    resp.resp.result, resp.resp.error);
+		return -EIO;
+	}
+
+	return 0;
+}
+
+static int ath11k_qmi_cal_report_send(struct ath11k_base *ab)
+{
+	struct qmi_wlanfw_cal_report_req_msg_v01 req = {};
+	struct qmi_wlanfw_cal_report_resp_msg_v01 resp = {};
+	struct qmi_txn txn;
+	int ret;
+
+	ret = qmi_txn_init(&ab->qmi.handle, &txn,
+			   qmi_wlanfw_cal_report_resp_msg_v01_ei, &resp);
+	if (ret < 0)
+		return ret;
+
+	ret = qmi_send_request(&ab->qmi.handle, NULL, &txn,
+			       QMI_WLANFW_CAL_REPORT_REQ_V01,
+			       QMI_WLANFW_CAL_REPORT_REQ_MSG_V01_MAX_LEN,
+			       qmi_wlanfw_cal_report_req_msg_v01_ei, &req);
+	if (ret < 0) {
+		qmi_txn_cancel(&txn);
+		return ret;
+	}
+
+	ret = qmi_txn_wait(&txn,
+			   msecs_to_jiffies(ATH11K_QMI_WLANFW_TIMEOUT_MS));
+	if (ret < 0)
+		return ret;
+
+	if (resp.resp.result != QMI_RESULT_SUCCESS_V01) {
+		ath11k_warn(ab, "cal report rejected: %u %u\n",
+			    resp.resp.result, resp.resp.error);
+		return -EIO;
+	}
+
+	return 0;
+}
+
 static int ath11k_qmi_fw_ind_register_send(struct ath11k_base *ab)
 {
 	struct qmi_wlanfw_ind_register_req_msg_v01 *req;
@@ -1812,23 +2099,27 @@ static int ath11k_qmi_fw_ind_register_send(struct ath11k_base *ab)
 	req->client_id = QMI_WLANFW_CLIENT_ID;
 	req->fw_ready_enable_valid = 1;
 	req->fw_ready_enable = 1;
-	req->cal_done_enable_valid = 1;
-	req->cal_done_enable = 1;
-	req->fw_init_done_enable_valid = 1;
-	req->fw_init_done_enable = 1;
+	if (ab->hw_params.adrastea) {
+		req->msa_ready_enable_valid = 1;
+		req->msa_ready_enable = 1;
+		req->pin_connect_result_enable_valid = 1;
+		req->pin_connect_result_enable = 1;
+	} else {
+		req->cal_done_enable_valid = 1;
+		req->cal_done_enable = 1;
+		req->fw_init_done_enable_valid = 1;
+		req->fw_init_done_enable = 1;
 
-	req->pin_connect_result_enable_valid = 0;
-	req->pin_connect_result_enable = 0;
+		req->pin_connect_result_enable_valid = 0;
+		req->pin_connect_result_enable = 0;
 
-	/* WCN6750 doesn't request for DDR memory via QMI,
-	 * instead it uses a fixed 12MB reserved memory
-	 * region in DDR.
-	 */
-	if (!ab->hw_params.fixed_fw_mem) {
-		req->request_mem_enable_valid = 1;
-		req->request_mem_enable = 1;
-		req->fw_mem_ready_enable_valid = 1;
-		req->fw_mem_ready_enable = 1;
+		/* WCN6750 doesn't request DDR memory through QMI. */
+		if (!ab->hw_params.fixed_fw_mem) {
+			req->request_mem_enable_valid = 1;
+			req->request_mem_enable = 1;
+			req->fw_mem_ready_enable_valid = 1;
+			req->fw_mem_ready_enable = 1;
+		}
 	}
 
 	ret = qmi_txn_init(handle, &txn,
@@ -2245,6 +2536,8 @@ static int ath11k_qmi_request_target_cap(struct ath11k_base *ab)
 
 	if (resp.board_info_valid)
 		ab->qmi.target.board_id = resp.board_info.board_id;
+	else if (ab->hw_params.adrastea)
+		ab->qmi.target.board_id = 0xff;
 	else
 		ab->qmi.target.board_id = 0xFF;
 
@@ -2325,7 +2618,11 @@ static int ath11k_qmi_load_file_target_mem(struct ath11k_base *ab,
 		req->file_id_valid = 1;
 		req->file_id = ab->qmi.target.board_id;
 		req->total_size_valid = 1;
-		req->total_size = remaining;
+		/* Adrastea validates this field against the complete BDF size on
+		 * every segment.  Other targets historically accepted the bytes
+		 * remaining in the transfer here.
+		 */
+		req->total_size = ab->hw_params.adrastea ? len : remaining;
 		req->seg_id_valid = 1;
 		req->data_valid = 1;
 		req->bdf_type = type;
@@ -2423,7 +2720,17 @@ static int ath11k_qmi_load_bdf_qmi(struct ath11k_base *ab,
 
 	memset(&bd, 0, sizeof(bd));
 
-	if (regdb) {
+	if (!regdb && ab->hw_params.raw_bdf) {
+		bd.fw = ath11k_core_firmware_request(ab, ab->hw_params.raw_bdf);
+		if (IS_ERR(bd.fw)) {
+			ret = PTR_ERR(bd.fw);
+			ath11k_warn(ab, "failed to fetch raw board file %s: %d\n",
+				    ab->hw_params.raw_bdf, ret);
+			goto out;
+		}
+		bd.data = bd.fw->data;
+		bd.len = bd.fw->size;
+	} else if (regdb) {
 		ret = ath11k_core_fetch_regdb(ab, &bd);
 	} else {
 		ret = ath11k_core_fetch_bdf(ab, &bd);
@@ -2450,6 +2757,12 @@ static int ath11k_qmi_load_bdf_qmi(struct ath11k_base *ab,
 		ath11k_warn(ab, "qmi failed to load bdf file\n");
 		goto out;
 	}
+
+	/* Adrastea stores the board calibration in its raw BDF and completes
+	 * calibration through WLFW_CAL_REPORT.  It has no separate caldata file.
+	 */
+	if (ab->hw_params.adrastea)
+		goto out;
 
 	/* QCA6390/WCN6855 does not support cal data, skip it */
 	if (bdf_type == ATH11K_QMI_BDF_TYPE_ELF || bdf_type == ATH11K_QMI_BDF_TYPE_REGDB)
@@ -2694,6 +3007,21 @@ out:
 
 static int ath11k_qmi_wlanfw_wlan_cfg_send(struct ath11k_base *ab)
 {
+	static const struct qmi_wlanfw_shadow_reg_cfg_s_v01
+	adrastea_shadow_reg[] = {
+		{ 0, 0x3c },
+		{ 3, 0x3c },
+		{ 4, 0x3c },
+		{ 5, 0x3c },
+		{ 7, 0x3c },
+		{ 1, 0x40 },
+		{ 2, 0x40 },
+		{ 7, 0x40 },
+		{ 8, 0x40 },
+		{ 9, 0x40 },
+		{ 10, 0x40 },
+		{ 11, 0x40 },
+	};
 	struct qmi_wlanfw_wlan_cfg_req_msg_v01 *req;
 	struct qmi_wlanfw_wlan_cfg_resp_msg_v01 resp;
 	struct ce_pipe_config *ce_cfg;
@@ -2733,10 +3061,14 @@ static int ath11k_qmi_wlanfw_wlan_cfg_send(struct ath11k_base *ab)
 		req->svc_cfg[pipe_num].pipe_dir = svc_cfg[pipe_num].pipedir;
 		req->svc_cfg[pipe_num].pipe_num = svc_cfg[pipe_num].pipenum;
 	}
-	req->shadow_reg_valid = 0;
-
-	/* set shadow v2 configuration */
-	if (ab->hw_params.supports_shadow_regs) {
+	if (ab->hw_params.adrastea) {
+		req->shadow_reg_valid = 1;
+		req->shadow_reg_len = ARRAY_SIZE(adrastea_shadow_reg);
+		memcpy(req->shadow_reg, adrastea_shadow_reg,
+		       sizeof(adrastea_shadow_reg));
+		req->shadow_reg_v2_valid = 0;
+	} else if (ab->hw_params.supports_shadow_regs) {
+		req->shadow_reg_valid = 0;
 		req->shadow_reg_v2_valid = 1;
 		req->shadow_reg_v2_len = min_t(u32,
 					       ab->qmi.ce_cfg.shadow_reg_v2_len,
@@ -2744,6 +3076,7 @@ static int ath11k_qmi_wlanfw_wlan_cfg_send(struct ath11k_base *ab)
 		memcpy(&req->shadow_reg_v2, ab->qmi.ce_cfg.shadow_reg_v2,
 		       sizeof(u32) * req->shadow_reg_v2_len);
 	} else {
+		req->shadow_reg_valid = 0;
 		req->shadow_reg_v2_valid = 0;
 	}
 
@@ -2970,10 +3303,14 @@ static int ath11k_qmi_event_load_bdf(struct ath11k_qmi *qmi)
 		return ret;
 	}
 
-	ret = ath11k_qmi_request_device_info(ab);
-	if (ret < 0) {
-		ath11k_warn(ab, "failed to request qmi device info: %d\n", ret);
-		return ret;
+	if (!ab->hw_params.adrastea) {
+		ret = ath11k_qmi_request_device_info(ab);
+		if (ret < 0) {
+			ath11k_warn(ab,
+				    "failed to request qmi device info: %d\n",
+				    ret);
+			return ret;
+		}
 	}
 
 	if (ab->hw_params.supports_regdb)
@@ -2983,6 +3320,14 @@ static int ath11k_qmi_event_load_bdf(struct ath11k_qmi *qmi)
 	if (ret < 0) {
 		ath11k_warn(ab, "failed to load board data file: %d\n", ret);
 		return ret;
+	}
+
+	if (ab->hw_params.adrastea) {
+		ret = ath11k_qmi_cal_report_send(ab);
+		if (ret < 0) {
+			ath11k_warn(ab, "failed to send cal report: %d\n", ret);
+			return ret;
+		}
 	}
 
 	return 0;
@@ -3000,13 +3345,22 @@ static int ath11k_qmi_event_server_arrive(struct ath11k_qmi *qmi)
 		return ret;
 	}
 
-	ret = ath11k_qmi_host_cap_send(ab);
-	if (ret < 0) {
-		ath11k_warn(ab, "failed to send qmi host cap: %d\n", ret);
-		return ret;
+	if (ab->hw_params.adrastea) {
+		ret = ath11k_qmi_msa_info_send(ab);
+		if (ret < 0)
+			return ret;
+		ret = ath11k_qmi_msa_ready_send(ab);
+		if (ret < 0)
+			return ret;
+	} else {
+		ret = ath11k_qmi_host_cap_send(ab);
+		if (ret < 0) {
+			ath11k_warn(ab, "failed to send qmi host cap: %d\n", ret);
+			return ret;
+		}
 	}
 
-	if (!ab->hw_params.fixed_fw_mem)
+	if (!ab->hw_params.fixed_fw_mem && !ab->hw_params.adrastea)
 		return ret;
 
 	ret = ath11k_qmi_event_load_bdf(qmi);

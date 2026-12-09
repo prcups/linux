@@ -37,6 +37,9 @@ static const struct of_device_id ath11k_ahb_of_match[] = {
 	{ .compatible = "qcom,ipq5018-wifi",
 	  .data = (void *)ATH11K_HW_IPQ5018_HW10,
 	},
+	{ .compatible = "qcom,adrastea-wifi",
+	  .data = (void *)ATH11K_HW_ADRASTEA_HW10,
+	},
 	{ }
 };
 
@@ -274,6 +277,25 @@ static void ath11k_ahb_ce_irq_enable(struct ath11k_base *ab, u16 ce_id)
 	const struct ce_attr *ce_attr;
 	const struct ce_ie_addr *ce_ie_addr = ab->hw_params.ce_ie_addr;
 	u32 ie1_reg_addr, ie2_reg_addr, ie3_reg_addr;
+	u32 legacy_host_ie;
+
+	if (ab->hw_params.adrastea) {
+		/* The Adrastea SNOC HIF uses the individual HOST_IE register in
+		 * each legacy CE block, not the inaccessible WCMN interrupt bitmap.
+		 */
+		legacy_host_ie = 0x0024002c + ce_id * 0x1000;
+		ath11k_ahb_write32(ab, legacy_host_ie, 1);
+		return;
+	}
+
+	if (ab->hw_params.direct_ce_irq_enable) {
+		/* Adrastea exposes write-one SET/CLEAR registers.  Reading a SET
+		 * register before writing it raises an external abort.
+		 */
+		ath11k_ahb_write32(ab, ab->hw_params.direct_ce_irq_enable,
+				   BIT(ce_id));
+		return;
+	}
 
 	ie1_reg_addr = ce_ie_addr->ie1_reg_addr + ATH11K_CE_OFFSET(ab);
 	ie2_reg_addr = ce_ie_addr->ie2_reg_addr + ATH11K_CE_OFFSET(ab);
@@ -295,6 +317,20 @@ static void ath11k_ahb_ce_irq_disable(struct ath11k_base *ab, u16 ce_id)
 	const struct ce_attr *ce_attr;
 	const struct ce_ie_addr *ce_ie_addr = ab->hw_params.ce_ie_addr;
 	u32 ie1_reg_addr, ie2_reg_addr, ie3_reg_addr;
+	u32 legacy_host_ie;
+
+	if (ab->hw_params.adrastea) {
+		legacy_host_ie = 0x0024002c + ce_id * 0x1000;
+		ath11k_ahb_write32(ab, legacy_host_ie, 0);
+		ath11k_ahb_read32(ab, legacy_host_ie);
+		return;
+	}
+
+	if (ab->hw_params.direct_ce_irq_disable) {
+		ath11k_ahb_write32(ab, ab->hw_params.direct_ce_irq_disable,
+				   BIT(ce_id));
+		return;
+	}
 
 	ie1_reg_addr = ce_ie_addr->ie1_reg_addr + ATH11K_CE_OFFSET(ab);
 	ie2_reg_addr = ce_ie_addr->ie2_reg_addr + ATH11K_CE_OFFSET(ab);
@@ -1150,6 +1186,7 @@ static int ath11k_ahb_probe(struct platform_device *pdev)
 	case ATH11K_HW_IPQ8074:
 	case ATH11K_HW_IPQ6018_HW10:
 	case ATH11K_HW_IPQ5018_HW10:
+	case ATH11K_HW_ADRASTEA_HW10:
 		hif_ops = &ath11k_ahb_hif_ops_ipq8074;
 		pci_ops = NULL;
 		break;

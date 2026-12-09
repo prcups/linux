@@ -195,6 +195,100 @@ const struct ce_attr ath11k_host_ce_config_qca6390[] = {
 
 };
 
+const struct ce_attr ath11k_host_ce_config_adrastea[] = {
+	/* CE0: host->target HTC control and raw streams */
+	{
+		.flags = CE_ATTR_FLAGS,
+		.src_nentries = 16,
+		.src_sz_max = 2048,
+		.dest_nentries = 0,
+		.send_cb = ath11k_htc_tx_completion_handler,
+	},
+	/* CE1: target->host HTT and HTC control */
+	{
+		.flags = CE_ATTR_FLAGS,
+		.src_nentries = 0,
+		.src_sz_max = 2048,
+		.dest_nentries = 512,
+		.recv_cb = ath11k_htc_rx_completion_handler,
+	},
+	/* CE2: target->host WMI */
+	{
+		.flags = CE_ATTR_FLAGS,
+		.src_nentries = 0,
+		.src_sz_max = 2048,
+		.dest_nentries = 128,
+		.recv_cb = ath11k_htc_rx_completion_handler,
+	},
+	/* CE3: host->target WMI */
+	{
+		.flags = CE_ATTR_FLAGS,
+		.src_nentries = 32,
+		.src_sz_max = 2048,
+		.dest_nentries = 0,
+		.send_cb = ath11k_htc_tx_completion_handler,
+	},
+	/* CE4: host->target HTT */
+	{
+		.flags = CE_ATTR_FLAGS | CE_ATTR_DIS_INTR,
+		.src_nentries = 2048,
+		.src_sz_max = 256,
+		.dest_nentries = 0,
+	},
+	/* CE5: IPA uC to target control */
+	{
+		.flags = CE_ATTR_FLAGS | CE_ATTR_DIS_INTR,
+		.src_nentries = 2048,
+		.src_sz_max = 512,
+		.dest_nentries = 0,
+	},
+	/* CE6: target autonomous HIF memcpy */
+	{
+		.flags = CE_ATTR_FLAGS,
+		.src_nentries = 0,
+		.src_sz_max = 0,
+		.dest_nentries = 0,
+	},
+	/* CE7: diagnostic window */
+	{
+		.flags = CE_ATTR_FLAGS,
+		.src_nentries = 0,
+		.src_sz_max = 0,
+		.dest_nentries = 0,
+	},
+	/* CE8: target to uMC / IPA */
+	{
+		.flags = CE_ATTR_FLAGS,
+		.src_nentries = 0,
+		.src_sz_max = 0,
+		.dest_nentries = 0,
+	},
+	/* CE9: target->host HTT */
+	{
+		.flags = CE_ATTR_FLAGS,
+		.src_nentries = 0,
+		.src_sz_max = 2048,
+		.dest_nentries = 64,
+		.recv_cb = ath11k_dp_htt_htc_t2h_msg_handler,
+	},
+	/* CE10: target->host HTT */
+	{
+		.flags = CE_ATTR_FLAGS,
+		.src_nentries = 0,
+		.src_sz_max = 2048,
+		.dest_nentries = 64,
+		.recv_cb = ath11k_dp_htt_htc_t2h_msg_handler,
+	},
+	/* CE11: target->host packet log */
+	{
+		.flags = CE_ATTR_FLAGS,
+		.src_nentries = 0,
+		.src_sz_max = 2048,
+		.dest_nentries = 512,
+		.recv_cb = ath11k_dp_htt_htc_t2h_msg_handler,
+	},
+};
+
 const struct ce_attr ath11k_host_ce_config_qcn9074[] = {
 	/* CE0: host->target HTC control and raw streams */
 	{
@@ -257,6 +351,175 @@ static bool ath11k_ce_need_shadow_fix(int ce_id)
 	return false;
 }
 
+#define ATH11K_ADRASTEA_CE_BASE		0x00240000
+#define ATH11K_ADRASTEA_CE_STRIDE	0x00001000
+#define ATH11K_ADRASTEA_CE_SR_BA_LOW	0x00
+#define ATH11K_ADRASTEA_CE_SR_BA_HIGH	0x04
+#define ATH11K_ADRASTEA_CE_SR_SIZE	0x08
+#define ATH11K_ADRASTEA_CE_DR_BA_LOW	0x0c
+#define ATH11K_ADRASTEA_CE_DR_BA_HIGH	0x10
+#define ATH11K_ADRASTEA_CE_DR_SIZE	0x14
+#define ATH11K_ADRASTEA_CE_CTRL1		0x18
+#define ATH11K_ADRASTEA_CE_HOST_IE	0x2c
+#define ATH11K_ADRASTEA_CE_HOST_IS	0x30
+#define ATH11K_ADRASTEA_CE_SRC_WR_INDEX	0x3c
+#define ATH11K_ADRASTEA_CE_DST_WR_INDEX	0x40
+#define ATH11K_ADRASTEA_CE_CURRENT_SRRI	0x44
+#define ATH11K_ADRASTEA_CE_CURRENT_DRRI	0x48
+#define ATH11K_ADRASTEA_CE_RRI_LOW		0x0024c004
+#define ATH11K_ADRASTEA_CE_RRI_HIGH		0x0024c008
+
+#define ATH11K_ADRASTEA_CE_COPY_COMPLETE	BIT(0)
+#define ATH11K_ADRASTEA_CE_DESC_ADDR_HI		GENMASK(4, 0)
+#define ATH11K_ADRASTEA_CE_DESC_BYTE_SWAP	BIT(8)
+#define ATH11K_ADRASTEA_CE_DESC_NBYTES		GENMASK(15, 0)
+#define ATH11K_ADRASTEA_CE_DESC_META		GENMASK(31, 20)
+#define ATH11K_ADRASTEA_CE_CTRL1_MAX_LEN	GENMASK(15, 0)
+#define ATH11K_ADRASTEA_CE_CTRL1_IDX_UPD_EN	BIT(19)
+
+static u32 ath11k_ce_legacy_base(int ce_id)
+{
+	return ATH11K_ADRASTEA_CE_BASE + ce_id * ATH11K_ADRASTEA_CE_STRIDE;
+}
+
+static int ath11k_ce_legacy_alloc_rri(struct ath11k_base *ab)
+{
+	struct ath11k_ce *ce = &ab->ce;
+	dma_addr_t paddr;
+	u32 val;
+	int i;
+
+	if (ce->rri_on_ddr)
+		return 0;
+
+	ce->rri_on_ddr = dma_alloc_coherent(ab->dev,
+					     CE_COUNT_MAX * sizeof(*ce->rri_on_ddr),
+					     &paddr, GFP_KERNEL);
+	if (!ce->rri_on_ddr)
+		return -ENOMEM;
+
+	if (upper_32_bits(paddr) & ~ATH11K_ADRASTEA_CE_DESC_ADDR_HI) {
+		dma_free_coherent(ab->dev,
+				  CE_COUNT_MAX * sizeof(*ce->rri_on_ddr),
+				  ce->rri_on_ddr, paddr);
+		ce->rri_on_ddr = NULL;
+		return -ERANGE;
+	}
+
+	ce->rri_on_ddr_paddr = paddr;
+	ath11k_hif_write32(ab, ATH11K_ADRASTEA_CE_RRI_LOW,
+			    lower_32_bits(paddr));
+	ath11k_hif_write32(ab, ATH11K_ADRASTEA_CE_RRI_HIGH,
+			    upper_32_bits(paddr) &
+			    ATH11K_ADRASTEA_CE_DESC_ADDR_HI);
+
+	for (i = 0; i < ab->hw_params.ce_count; i++) {
+		const struct ce_attr *attr = &ab->hw_params.host_ce_config[i];
+		u32 base;
+
+		if (!attr->src_nentries && !attr->dest_nentries)
+			continue;
+
+		base = ath11k_ce_legacy_base(i);
+		val = ath11k_hif_read32(ab, base + ATH11K_ADRASTEA_CE_CTRL1);
+		if (attr->src_nentries) {
+			val &= ~ATH11K_ADRASTEA_CE_CTRL1_MAX_LEN;
+			val |= FIELD_PREP(ATH11K_ADRASTEA_CE_CTRL1_MAX_LEN,
+					  attr->src_sz_max);
+		}
+		val |= ATH11K_ADRASTEA_CE_CTRL1_IDX_UPD_EN;
+		ath11k_hif_write32(ab, base + ATH11K_ADRASTEA_CE_CTRL1, val);
+		ath11k_dbg(ab, ATH11K_DBG_CE,
+			   "legacy ce%d ctrl1 %#x src entries %u dmax %u\n",
+			   i, val, attr->src_nentries, attr->src_sz_max);
+	}
+
+	ath11k_dbg(ab, ATH11K_DBG_CE,
+		   "legacy rri-on-ddr base %pad low %#x high %#x\n",
+		   &ce->rri_on_ddr_paddr,
+		   ath11k_hif_read32(ab, ATH11K_ADRASTEA_CE_RRI_LOW),
+		   ath11k_hif_read32(ab, ATH11K_ADRASTEA_CE_RRI_HIGH));
+
+	return 0;
+}
+
+static void ath11k_ce_legacy_free_rri(struct ath11k_base *ab)
+{
+	struct ath11k_ce *ce = &ab->ce;
+
+	if (!ce->rri_on_ddr)
+		return;
+
+	dma_free_coherent(ab->dev,
+			  CE_COUNT_MAX * sizeof(*ce->rri_on_ddr),
+			  ce->rri_on_ddr, ce->rri_on_ddr_paddr);
+	ce->rri_on_ddr = NULL;
+	ce->rri_on_ddr_paddr = 0;
+}
+
+static int ath11k_ce_legacy_init_ring(struct ath11k_base *ab,
+				      struct ath11k_ce_ring *ring,
+				      int ce_id, bool src)
+{
+	u32 base = ath11k_ce_legacy_base(ce_id);
+	u32 addr_hi = upper_32_bits(ring->base_addr_ce_space);
+	u32 val;
+
+	if (addr_hi & ~GENMASK(4, 0))
+		return -ERANGE;
+
+	memset(ring->base_addr_owner_space, 0,
+	       ring->nentries * ring->desc_sz);
+
+	if (src) {
+		ring->sw_index = ath11k_hif_read32(ab, base +
+						 ATH11K_ADRASTEA_CE_CURRENT_SRRI);
+		ring->write_index = ath11k_hif_read32(ab, base +
+						    ATH11K_ADRASTEA_CE_SRC_WR_INDEX);
+		ring->sw_index &= ring->nentries_mask;
+		ring->write_index &= ring->nentries_mask;
+		ring->hw_index = ring->sw_index;
+		ath11k_hif_write32(ab, base + ATH11K_ADRASTEA_CE_SR_BA_LOW,
+				    lower_32_bits(ring->base_addr_ce_space));
+		ath11k_hif_write32(ab, base + ATH11K_ADRASTEA_CE_SR_BA_HIGH,
+				    addr_hi);
+		ath11k_hif_write32(ab, base + ATH11K_ADRASTEA_CE_SR_SIZE,
+				    ring->nentries);
+	} else {
+		ring->sw_index = ath11k_hif_read32(ab, base +
+						 ATH11K_ADRASTEA_CE_CURRENT_DRRI);
+		ring->write_index = ath11k_hif_read32(ab, base +
+						    ATH11K_ADRASTEA_CE_DST_WR_INDEX);
+		ring->sw_index &= ring->nentries_mask;
+		ring->write_index &= ring->nentries_mask;
+		ath11k_hif_write32(ab, base + ATH11K_ADRASTEA_CE_DR_BA_LOW,
+				    lower_32_bits(ring->base_addr_ce_space));
+		ath11k_hif_write32(ab, base + ATH11K_ADRASTEA_CE_DR_BA_HIGH,
+				    addr_hi);
+		ath11k_hif_write32(ab, base + ATH11K_ADRASTEA_CE_DR_SIZE,
+				    ring->nentries);
+
+		val = ath11k_hif_read32(ab, base + ATH11K_ADRASTEA_CE_CTRL1);
+		val &= ~ATH11K_ADRASTEA_CE_CTRL1_MAX_LEN;
+		val |= FIELD_PREP(ATH11K_ADRASTEA_CE_CTRL1_MAX_LEN,
+				  ab->hw_params.host_ce_config[ce_id].src_sz_max);
+		ath11k_hif_write32(ab, base + ATH11K_ADRASTEA_CE_CTRL1, val);
+	}
+
+	if (!(ab->hw_params.host_ce_config[ce_id].flags & CE_ATTR_DIS_INTR)) {
+		val = ath11k_hif_read32(ab, base + ATH11K_ADRASTEA_CE_HOST_IE);
+		ath11k_hif_write32(ab, base + ATH11K_ADRASTEA_CE_HOST_IE,
+				    val | ATH11K_ADRASTEA_CE_COPY_COMPLETE);
+	}
+
+	ath11k_dbg(ab, ATH11K_DBG_CE,
+		   "legacy ce%d %s ring entries %u base %pad sw %u write %u\n",
+		   ce_id, src ? "src" : "dest", ring->nentries,
+		   &ring->base_addr_ce_space, ring->sw_index, ring->write_index);
+
+	return 0;
+}
+
 void ath11k_ce_stop_shadow_timers(struct ath11k_base *ab)
 {
 	int i;
@@ -274,6 +537,7 @@ static int ath11k_ce_rx_buf_enqueue_pipe(struct ath11k_ce_pipe *pipe,
 {
 	struct ath11k_base *ab = pipe->ab;
 	struct ath11k_ce_ring *ring = pipe->dest_ring;
+	struct ath11k_ce_legacy_desc *legacy_desc;
 	struct hal_srng *srng;
 	unsigned int write_index;
 	unsigned int nentries_mask = ring->nentries_mask;
@@ -283,6 +547,30 @@ static int ath11k_ce_rx_buf_enqueue_pipe(struct ath11k_ce_pipe *pipe,
 	lockdep_assert_held(&ab->ce.ce_lock);
 
 	write_index = ring->write_index;
+
+	if (ab->hw_params.adrastea) {
+		if (upper_32_bits(paddr) & ~GENMASK(4, 0))
+			return -ERANGE;
+		if (!CE_RING_DELTA(nentries_mask, write_index,
+				   ring->sw_index - 1))
+			return -ENOSPC;
+
+		legacy_desc = ring->base_addr_owner_space;
+		legacy_desc += write_index;
+		legacy_desc->addr = cpu_to_le32(lower_32_bits(paddr));
+		legacy_desc->info = cpu_to_le32(FIELD_PREP(
+			ATH11K_ADRASTEA_CE_DESC_ADDR_HI, upper_32_bits(paddr)));
+		legacy_desc->nbytes_meta = 0;
+		legacy_desc->hash = 0;
+		ring->skb[write_index] = skb;
+		write_index = CE_RING_IDX_INCR(nentries_mask, write_index);
+		ring->write_index = write_index;
+		ath11k_hif_write32(ab, ath11k_ce_legacy_base(pipe->pipe_num) +
+				    ATH11K_ADRASTEA_CE_DST_WR_INDEX,
+				    write_index);
+		pipe->rx_buf_needed--;
+		return 0;
+	}
 
 	srng = &ab->hal.srng_list[ring->hal_ring_id];
 
@@ -372,6 +660,7 @@ static int ath11k_ce_completed_recv_next(struct ath11k_ce_pipe *pipe,
 					 struct sk_buff **skb, int *nbytes)
 {
 	struct ath11k_base *ab = pipe->ab;
+	struct ath11k_ce_legacy_desc *legacy_desc;
 	struct hal_srng *srng;
 	unsigned int sw_index;
 	unsigned int nentries_mask;
@@ -382,6 +671,27 @@ static int ath11k_ce_completed_recv_next(struct ath11k_ce_pipe *pipe,
 
 	sw_index = pipe->dest_ring->sw_index;
 	nentries_mask = pipe->dest_ring->nentries_mask;
+
+	if (ab->hw_params.adrastea) {
+		legacy_desc = pipe->dest_ring->base_addr_owner_space;
+		legacy_desc += sw_index;
+		*nbytes = FIELD_GET(ATH11K_ADRASTEA_CE_DESC_NBYTES,
+				    le32_to_cpu(legacy_desc->nbytes_meta));
+		if (!*nbytes) {
+			ret = -EIO;
+			goto legacy_unlock;
+		}
+
+		legacy_desc->nbytes_meta = 0;
+		*skb = pipe->dest_ring->skb[sw_index];
+		pipe->dest_ring->skb[sw_index] = NULL;
+		pipe->dest_ring->sw_index =
+			CE_RING_IDX_INCR(nentries_mask, sw_index);
+		pipe->rx_buf_needed++;
+legacy_unlock:
+		spin_unlock_bh(&ab->ce.ce_lock);
+		return ret;
+	}
 
 	srng = &ab->hal.srng_list[pipe->status_ring->hal_ring_id];
 
@@ -457,6 +767,7 @@ static void ath11k_ce_recv_process_cb(struct ath11k_ce_pipe *pipe)
 static struct sk_buff *ath11k_ce_completed_send_next(struct ath11k_ce_pipe *pipe)
 {
 	struct ath11k_base *ab = pipe->ab;
+	struct ath11k_ce_legacy_desc *legacy_desc;
 	struct hal_srng *srng;
 	unsigned int sw_index;
 	unsigned int nentries_mask;
@@ -467,6 +778,29 @@ static struct sk_buff *ath11k_ce_completed_send_next(struct ath11k_ce_pipe *pipe
 
 	sw_index = pipe->src_ring->sw_index;
 	nentries_mask = pipe->src_ring->nentries_mask;
+
+	if (ab->hw_params.adrastea) {
+		if (pipe->src_ring->hw_index == sw_index) {
+			pipe->src_ring->hw_index = ath11k_hif_read32(ab,
+				ath11k_ce_legacy_base(pipe->pipe_num) +
+				ATH11K_ADRASTEA_CE_CURRENT_SRRI);
+			pipe->src_ring->hw_index &= nentries_mask;
+		}
+		if (pipe->src_ring->hw_index == sw_index) {
+			skb = ERR_PTR(-EIO);
+			goto legacy_unlock;
+		}
+
+		skb = pipe->src_ring->skb[sw_index];
+		pipe->src_ring->skb[sw_index] = NULL;
+		legacy_desc = pipe->src_ring->base_addr_owner_space;
+		legacy_desc[sw_index].nbytes_meta = 0;
+		pipe->src_ring->sw_index =
+			CE_RING_IDX_INCR(nentries_mask, sw_index);
+legacy_unlock:
+		spin_unlock_bh(&ab->ce.ce_lock);
+		return skb;
+	}
 
 	srng = &ab->hal.srng_list[pipe->src_ring->hal_ring_id];
 
@@ -620,6 +954,7 @@ ath11k_ce_alloc_ring(struct ath11k_base *ab, int nentries, int desc_sz)
 
 	ce_ring->nentries = nentries;
 	ce_ring->nentries_mask = nentries - 1;
+	ce_ring->desc_sz = desc_sz;
 
 	/* Legacy platforms that do not support cache
 	 * coherent DMA are unsupported
@@ -658,7 +993,9 @@ static int ath11k_ce_alloc_pipe(struct ath11k_base *ab, int ce_id)
 	if (attr->src_nentries) {
 		pipe->send_cb = attr->send_cb;
 		nentries = roundup_pow_of_two(attr->src_nentries);
-		desc_sz = ath11k_hal_ce_get_desc_size(HAL_CE_DESC_SRC);
+		desc_sz = ab->hw_params.adrastea ?
+			  sizeof(struct ath11k_ce_legacy_desc) :
+			  ath11k_hal_ce_get_desc_size(HAL_CE_DESC_SRC);
 		ring = ath11k_ce_alloc_ring(ab, nentries, desc_sz);
 		if (IS_ERR(ring))
 			return PTR_ERR(ring);
@@ -668,17 +1005,21 @@ static int ath11k_ce_alloc_pipe(struct ath11k_base *ab, int ce_id)
 	if (attr->dest_nentries) {
 		pipe->recv_cb = attr->recv_cb;
 		nentries = roundup_pow_of_two(attr->dest_nentries);
-		desc_sz = ath11k_hal_ce_get_desc_size(HAL_CE_DESC_DST);
+		desc_sz = ab->hw_params.adrastea ?
+			  sizeof(struct ath11k_ce_legacy_desc) :
+			  ath11k_hal_ce_get_desc_size(HAL_CE_DESC_DST);
 		ring = ath11k_ce_alloc_ring(ab, nentries, desc_sz);
 		if (IS_ERR(ring))
 			return PTR_ERR(ring);
 		pipe->dest_ring = ring;
 
-		desc_sz = ath11k_hal_ce_get_desc_size(HAL_CE_DESC_DST_STATUS);
-		ring = ath11k_ce_alloc_ring(ab, nentries, desc_sz);
-		if (IS_ERR(ring))
-			return PTR_ERR(ring);
-		pipe->status_ring = ring;
+		if (!ab->hw_params.adrastea) {
+			desc_sz = ath11k_hal_ce_get_desc_size(HAL_CE_DESC_DST_STATUS);
+			ring = ath11k_ce_alloc_ring(ab, nentries, desc_sz);
+			if (IS_ERR(ring))
+				return PTR_ERR(ring);
+			pipe->status_ring = ring;
+		}
 	}
 
 	return 0;
@@ -689,11 +1030,23 @@ void ath11k_ce_per_engine_service(struct ath11k_base *ab, u16 ce_id)
 	struct ath11k_ce_pipe *pipe = &ab->ce.ce_pipe[ce_id];
 	const struct ce_attr *attr = &ab->hw_params.host_ce_config[ce_id];
 
+	/* WCN3990 uses edge-triggered per-CE interrupts.  Clear the latched
+	 * copy-complete status before draining descriptors, as the vendor SNOC
+	 * driver does.  Clearing it afterwards can erase a completion that
+	 * arrives while the tasklet is draining the ring, leaving WMI events
+	 * stranded until an unrelated later interrupt.
+	 */
+	if (ab->hw_params.adrastea)
+		ath11k_hif_write32(ab, ath11k_ce_legacy_base(ce_id) +
+				    ATH11K_ADRASTEA_CE_HOST_IS,
+				    ATH11K_ADRASTEA_CE_COPY_COMPLETE);
+
 	if (attr->src_nentries)
 		ath11k_ce_tx_process_cb(pipe);
 
 	if (pipe->recv_cb)
 		ath11k_ce_recv_process_cb(pipe);
+
 }
 
 void ath11k_ce_poll_send_completed(struct ath11k_base *ab, u8 pipe_id)
@@ -710,6 +1063,7 @@ int ath11k_ce_send(struct ath11k_base *ab, struct sk_buff *skb, u8 pipe_id,
 		   u16 transfer_id)
 {
 	struct ath11k_ce_pipe *pipe = &ab->ce.ce_pipe[pipe_id];
+	struct ath11k_ce_legacy_desc *legacy_desc;
 	struct hal_srng *srng;
 	u32 *desc;
 	unsigned int write_index, sw_index;
@@ -747,6 +1101,42 @@ int ath11k_ce_send(struct ath11k_base *ab, struct sk_buff *skb, u8 pipe_id,
 
 	write_index = pipe->src_ring->write_index;
 	nentries_mask = pipe->src_ring->nentries_mask;
+
+	if (ab->hw_params.adrastea) {
+		if (upper_32_bits(ATH11K_SKB_CB(skb)->paddr) & ~GENMASK(4, 0)) {
+			ret = -ERANGE;
+			goto legacy_unlock;
+		}
+		if (!CE_RING_DELTA(nentries_mask, write_index,
+				   pipe->src_ring->sw_index - 1)) {
+			ret = -ENOBUFS;
+			goto legacy_unlock;
+		}
+		legacy_desc = pipe->src_ring->base_addr_owner_space;
+		legacy_desc += write_index;
+		legacy_desc->addr = cpu_to_le32(lower_32_bits(
+						 ATH11K_SKB_CB(skb)->paddr));
+		legacy_desc->info = cpu_to_le32(
+			FIELD_PREP(ATH11K_ADRASTEA_CE_DESC_ADDR_HI,
+				   upper_32_bits(ATH11K_SKB_CB(skb)->paddr)) |
+			((pipe->attr_flags & CE_ATTR_BYTE_SWAP_DATA) ?
+			 ATH11K_ADRASTEA_CE_DESC_BYTE_SWAP : 0));
+		legacy_desc->nbytes_meta = cpu_to_le32(
+			FIELD_PREP(ATH11K_ADRASTEA_CE_DESC_NBYTES, skb->len) |
+			FIELD_PREP(ATH11K_ADRASTEA_CE_DESC_META, transfer_id));
+		legacy_desc->hash = 0;
+		pipe->src_ring->skb[write_index] = skb;
+		pipe->src_ring->write_index =
+			CE_RING_IDX_INCR(nentries_mask, write_index);
+		ath11k_hif_write32(ab, ath11k_ce_legacy_base(pipe_id) +
+				    ATH11K_ADRASTEA_CE_SRC_WR_INDEX,
+				    pipe->src_ring->write_index);
+		spin_unlock_bh(&ab->ce.ce_lock);
+		return 0;
+legacy_unlock:
+		spin_unlock_bh(&ab->ce.ce_lock);
+		return ret;
+	}
 
 	srng = &ab->hal.srng_list[pipe->src_ring->hal_ring_id];
 
@@ -917,12 +1307,25 @@ int ath11k_ce_init_pipes(struct ath11k_base *ab)
 	int i;
 	int ret;
 
+	if (ab->hw_params.adrastea) {
+		ret = ath11k_ce_legacy_alloc_rri(ab);
+		if (ret) {
+			ath11k_warn(ab, "failed to configure legacy rri-on-ddr: %d\n",
+				    ret);
+			return ret;
+		}
+	}
+
 	for (i = 0; i < ab->hw_params.ce_count; i++) {
 		pipe = &ab->ce.ce_pipe[i];
 
 		if (pipe->src_ring) {
-			ret = ath11k_ce_init_ring(ab, pipe->src_ring, i,
-						  HAL_CE_SRC);
+			if (ab->hw_params.adrastea)
+				ret = ath11k_ce_legacy_init_ring(ab, pipe->src_ring,
+							  i, true);
+			else
+				ret = ath11k_ce_init_ring(ab, pipe->src_ring, i,
+							  HAL_CE_SRC);
 			if (ret) {
 				ath11k_warn(ab, "failed to init src ring: %d\n",
 					    ret);
@@ -930,13 +1333,19 @@ int ath11k_ce_init_pipes(struct ath11k_base *ab)
 				return ret;
 			}
 
-			pipe->src_ring->write_index = 0;
-			pipe->src_ring->sw_index = 0;
+			if (!ab->hw_params.adrastea) {
+				pipe->src_ring->write_index = 0;
+				pipe->src_ring->sw_index = 0;
+			}
 		}
 
 		if (pipe->dest_ring) {
-			ret = ath11k_ce_init_ring(ab, pipe->dest_ring, i,
-						  HAL_CE_DST);
+			if (ab->hw_params.adrastea)
+				ret = ath11k_ce_legacy_init_ring(ab, pipe->dest_ring,
+							  i, false);
+			else
+				ret = ath11k_ce_init_ring(ab, pipe->dest_ring, i,
+							  HAL_CE_DST);
 			if (ret) {
 				ath11k_warn(ab, "failed to init dest ring: %d\n",
 					    ret);
@@ -947,8 +1356,10 @@ int ath11k_ce_init_pipes(struct ath11k_base *ab)
 			pipe->rx_buf_needed = pipe->dest_ring->nentries ?
 					      pipe->dest_ring->nentries - 2 : 0;
 
-			pipe->dest_ring->write_index = 0;
-			pipe->dest_ring->sw_index = 0;
+			if (!ab->hw_params.adrastea) {
+				pipe->dest_ring->write_index = 0;
+				pipe->dest_ring->sw_index = 0;
+			}
 		}
 
 		if (pipe->status_ring) {
@@ -983,7 +1394,7 @@ void ath11k_ce_free_pipes(struct ath11k_base *ab)
 			ath11k_dp_shadow_stop_timer(ab, &ab->ce.hp_timer[i]);
 
 		if (pipe->src_ring) {
-			desc_sz = ath11k_hal_ce_get_desc_size(HAL_CE_DESC_SRC);
+			desc_sz = pipe->src_ring->desc_sz;
 			ce_ring = pipe->src_ring;
 			dma_free_coherent(ab->dev,
 					  pipe->src_ring->nentries * desc_sz +
@@ -995,7 +1406,7 @@ void ath11k_ce_free_pipes(struct ath11k_base *ab)
 		}
 
 		if (pipe->dest_ring) {
-			desc_sz = ath11k_hal_ce_get_desc_size(HAL_CE_DESC_DST);
+			desc_sz = pipe->dest_ring->desc_sz;
 			ce_ring = pipe->dest_ring;
 			dma_free_coherent(ab->dev,
 					  pipe->dest_ring->nentries * desc_sz +
@@ -1007,8 +1418,7 @@ void ath11k_ce_free_pipes(struct ath11k_base *ab)
 		}
 
 		if (pipe->status_ring) {
-			desc_sz =
-			  ath11k_hal_ce_get_desc_size(HAL_CE_DESC_DST_STATUS);
+			desc_sz = pipe->status_ring->desc_sz;
 			ce_ring = pipe->status_ring;
 			dma_free_coherent(ab->dev,
 					  pipe->status_ring->nentries * desc_sz +
@@ -1019,6 +1429,9 @@ void ath11k_ce_free_pipes(struct ath11k_base *ab)
 			pipe->status_ring = NULL;
 		}
 	}
+
+	if (ab->hw_params.adrastea)
+		ath11k_ce_legacy_free_rri(ab);
 }
 EXPORT_SYMBOL(ath11k_ce_free_pipes);
 

@@ -38,6 +38,18 @@ bool ath11k_ftm_mode;
 module_param_named(ftm_mode, ath11k_ftm_mode, bool, 0444);
 MODULE_PARM_DESC(ftm_mode, "Boots up in factory test mode");
 
+static bool ath11k_adrastea_control_probe;
+module_param_named(adrastea_control_probe, ath11k_adrastea_control_probe,
+		   bool, 0444);
+MODULE_PARM_DESC(adrastea_control_probe,
+		 "Probe Adrastea HTC/WMI without the unsupported SRNG datapath");
+
+static bool ath11k_adrastea_registration_probe;
+module_param_named(adrastea_registration_probe,
+		   ath11k_adrastea_registration_probe, bool, 0444);
+MODULE_PARM_DESC(adrastea_registration_probe,
+		 "Continue the Adrastea control probe through WMI init");
+
 static const struct ath11k_hw_params ath11k_hw_params[] = {
 	{
 		.hw_rev = ATH11K_HW_IPQ8074,
@@ -925,6 +937,48 @@ static const struct ath11k_hw_params ath11k_hw_params[] = {
 		.cfr_support = true,
 		.cfr_num_stream_bufs = 255,
 		.cfr_stream_buf_size = 8200,
+	},
+	{
+		.name = "adrastea hw1.0",
+		.hw_rev = ATH11K_HW_ADRASTEA_HW10,
+		.fw = {
+			.dir = "adrastea",
+			.board_size = 0x300000,
+		},
+		.max_radios = 1,
+		.hw_ops = &wcn6750_ops,
+		.ring_mask = &ath11k_hw_ring_mask_adrastea,
+		.regs = &adrastea_regs,
+		.qmi_service_ins_id = 0,
+		.host_ce_config = ath11k_host_ce_config_adrastea,
+		.ce_count = 12,
+		.target_ce_config = ath11k_target_ce_config_wlan_adrastea,
+		.target_ce_count = 12,
+		.svc_to_ce_map = ath11k_target_service_to_ce_map_wlan_adrastea,
+		.svc_to_ce_map_len = 20,
+		.raw_bdf = "bdwlan_portov_ipa.bin",
+		.adrastea = true,
+		.single_pdev_only = true,
+		.num_rxdma_per_pdev = 1,
+		.rx_mac_buf_ring = true,
+		.vdev_start_delay = true,
+		.interface_modes = BIT(NL80211_IFTYPE_STATION) |
+					BIT(NL80211_IFTYPE_AP),
+		.supports_shadow_regs = true,
+		.idle_ps = true,
+		.supports_sta_ps = true,
+		.num_vdevs = 3,
+		.num_peers = 512,
+		.hal_desc_sz = sizeof(struct hal_rx_desc_qcn9074),
+		.supports_regdb = false,
+		.credit_flow = true,
+		.hal_params = &ath11k_hw_hal_params_wcn6750,
+		.supports_rssi_stats = true,
+		.current_cc_support = true,
+		.hybrid_bus_type = false,
+		.tx_ring_size = DP_TCL_DATA_RING_SIZE_WCN6750,
+		.support_fw_mac_sequence = true,
+		.pdev_suspend = true,
 	},
 };
 
@@ -2192,12 +2246,16 @@ static int ath11k_core_start(struct ath11k_base *ab)
 		goto err_hif_stop;
 	}
 
-	ath11k_dp_pdev_pre_alloc(ab);
+	if (!ab->hw_params.adrastea) {
+		ath11k_dp_pdev_pre_alloc(ab);
 
-	ret = ath11k_dp_pdev_reo_setup(ab);
-	if (ret) {
-		ath11k_err(ab, "failed to initialize reo destination rings: %d\n", ret);
-		goto err_mac_destroy;
+		ret = ath11k_dp_pdev_reo_setup(ab);
+		if (ret) {
+			ath11k_err(ab,
+				   "failed to initialize reo destination rings: %d\n",
+				   ret);
+			goto err_mac_destroy;
+		}
 	}
 
 	ret = ath11k_wmi_cmd_init(ab);
@@ -2222,17 +2280,21 @@ static int ath11k_core_start(struct ath11k_base *ab)
 		}
 	}
 
-	ret = ath11k_dp_tx_htt_h2t_ver_req_msg(ab);
-	if (ret) {
-		ath11k_err(ab, "failed to send htt version request message: %d\n",
-			   ret);
-		goto err_reo_cleanup;
+	if (!ab->hw_params.adrastea) {
+		ret = ath11k_dp_tx_htt_h2t_ver_req_msg(ab);
+		if (ret) {
+			ath11k_err(ab,
+				   "failed to send htt version request message: %d\n",
+				   ret);
+			goto err_reo_cleanup;
+		}
 	}
 
 	return 0;
 
 err_reo_cleanup:
-	ath11k_dp_pdev_reo_cleanup(ab);
+	if (!ab->hw_params.adrastea)
+		ath11k_dp_pdev_reo_cleanup(ab);
 err_mac_destroy:
 	ath11k_mac_destroy(ab);
 err_hif_stop:
@@ -2256,6 +2318,143 @@ static int ath11k_core_start_firmware(struct ath11k_base *ab,
 		ath11k_err(ab, "failed to send firmware start: %d\n", ret);
 		return ret;
 	}
+
+	return ret;
+}
+
+static int ath11k_core_adrastea_control_probe(struct ath11k_base *ab,
+				      bool registration_probe)
+{
+	bool mac_registered = false;
+	int i, ret;
+
+	ret = ath11k_wmi_attach(ab);
+	if (ret) {
+		ath11k_err(ab, "control probe failed to attach wmi: %d\n", ret);
+		return ret;
+	}
+
+	ret = ath11k_htc_init(ab);
+	if (ret) {
+		ath11k_err(ab, "control probe failed to init htc: %d\n", ret);
+		goto err_wmi_detach;
+	}
+
+	ret = ath11k_hif_start(ab);
+	if (ret) {
+		ath11k_err(ab, "control probe failed to start hif: %d\n", ret);
+		goto err_wmi_detach;
+	}
+
+	ret = ath11k_htc_wait_target(&ab->htc);
+	if (ret) {
+		ath11k_err(ab, "control probe failed to connect htc: %d\n", ret);
+		goto err_hif_stop;
+	}
+
+	/* The vendor Adrastea driver uses legacy HTT over CE.  Connecting the
+	 * first HTT service here checks the shared HTC service negotiation, but
+	 * deliberately sends no SRNG HTT commands.
+	 */
+	ab->dp.ab = ab;
+	ret = ath11k_dp_htt_connect(&ab->dp);
+	if (ret) {
+		ath11k_err(ab, "control probe failed to connect htt: %d\n", ret);
+		goto err_hif_stop;
+	}
+
+	ret = ath11k_wmi_connect(ab);
+	if (ret) {
+		ath11k_err(ab, "control probe failed to connect wmi: %d\n", ret);
+		goto err_hif_stop;
+	}
+
+	ret = ath11k_htc_start(&ab->htc);
+	if (ret) {
+		ath11k_err(ab, "control probe failed to start htc: %d\n", ret);
+		goto err_hif_stop;
+	}
+
+	ret = ath11k_wmi_wait_for_service_ready(ab);
+	if (ret) {
+		ath11k_err(ab,
+			   "control probe did not receive wmi service ready: %d\n",
+			   ret);
+		goto err_hif_stop;
+	}
+
+	ath11k_info(ab,
+		    "Adrastea HTC/WMI control probe reached service ready\n");
+	if (!registration_probe) {
+		ret = -EOPNOTSUPP;
+		goto err_hif_stop;
+	}
+
+	ath11k_info(ab, "Adrastea registration probe allocating mac80211\n");
+	ret = ath11k_mac_allocate(ab);
+	if (ret) {
+		ath11k_err(ab,
+			   "registration probe failed to allocate mac80211: %d\n",
+			   ret);
+		goto err_hif_stop;
+	}
+
+	ath11k_info(ab, "Adrastea registration probe sending WMI init\n");
+	ret = ath11k_wmi_cmd_init(ab);
+	if (ret) {
+		ath11k_err(ab,
+			   "registration probe failed to send WMI init: %d\n",
+			   ret);
+		goto err_mac_destroy;
+	}
+
+	ath11k_info(ab, "Adrastea registration probe waiting unified ready\n");
+	ret = ath11k_wmi_wait_for_unified_ready(ab);
+	if (ret) {
+		ath11k_err(ab,
+			   "registration probe did not receive unified ready: %d\n",
+			   ret);
+		goto err_mac_destroy;
+	}
+
+	ath11k_info(ab, "Adrastea registration probe reached unified ready\n");
+	ath11k_info(ab,
+		    "Adrastea capabilities radios %d target pdevs %u pdev MACs %d base MAC %pM\n",
+		    ab->num_radios, ab->target_pdev_count,
+		    ab->pdevs_macaddr_valid, ab->mac_addr);
+	for (i = 0; i < ab->num_radios; i++) {
+		struct ath11k_pdev *pdev = &ab->pdevs[i];
+
+		ath11k_info(ab,
+			    "Adrastea pdev %d id %u bands 0x%x tx chain 0x%x rx chain 0x%x vht cap 0x%x vht mcs 0x%x he mcs 0x%x MAC %pM\n",
+			    i, pdev->pdev_id, pdev->cap.supported_bands,
+			    pdev->cap.tx_chain_mask, pdev->cap.rx_chain_mask,
+			    pdev->cap.vht_cap, pdev->cap.vht_mcs,
+			    pdev->cap.he_mcs, pdev->mac_addr);
+	}
+	ath11k_info(ab, "Adrastea registration probe registering mac80211\n");
+	ret = ath11k_mac_register(ab);
+	if (ret) {
+		ath11k_err(ab,
+			   "registration probe failed to register mac80211: %d\n",
+			   ret);
+		goto err_mac_destroy;
+	}
+	mac_registered = true;
+	ath11k_info(ab,
+			    "Adrastea registration probe registered mac80211; holding 300 seconds\n");
+	msleep(300000);
+	ret = -EOPNOTSUPP;
+
+err_mac_destroy:
+	if (mac_registered)
+		ath11k_mac_unregister(ab);
+	ath11k_mac_destroy(ab);
+
+err_hif_stop:
+	ath11k_hif_stop(ab);
+err_wmi_detach:
+	ath11k_wmi_detach(ab);
 
 	return ret;
 }
@@ -2287,6 +2486,14 @@ int ath11k_core_qmi_firmware_ready(struct ath11k_base *ab)
 	ret = ath11k_ce_init_pipes(ab);
 	if (ret) {
 		ath11k_err(ab, "failed to initialize CE: %d\n", ret);
+		goto err_firmware_stop;
+	}
+
+	if (ab->hw_params.adrastea &&
+	    (ath11k_adrastea_control_probe ||
+	     ath11k_adrastea_registration_probe)) {
+		ret = ath11k_core_adrastea_control_probe(
+			ab, ath11k_adrastea_registration_probe);
 		goto err_firmware_stop;
 	}
 

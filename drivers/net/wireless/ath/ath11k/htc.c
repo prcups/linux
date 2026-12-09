@@ -452,6 +452,10 @@ static const char *htc_service_name(enum ath11k_htc_svc_id id)
 		return "NMI Data";
 	case ATH11K_HTC_SVC_ID_HTT_DATA_MSG:
 		return "HTT Data";
+	case ATH11K_HTC_SVC_ID_HTT_DATA2_MSG:
+		return "HTT Data 2";
+	case ATH11K_HTC_SVC_ID_HTT_DATA3_MSG:
+		return "HTT Data 3";
 	case ATH11K_HTC_SVC_ID_TEST_RAW_STREAMS:
 		return "RAW";
 	case ATH11K_HTC_SVC_ID_IPA_TX:

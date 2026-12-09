@@ -1143,10 +1143,20 @@ int ieee80211_register_hw(struct ieee80211_hw *hw)
 	bool supp_ht, supp_vht, supp_he, supp_eht, supp_s1g, supp_uhr;
 	struct cfg80211_chan_def dflt_chandef = {};
 
+	pr_info("PORTOV_WIFI: register entry queues=%u offchannel=%u modes=0x%x flags=0x%x emulate_chanctx=%d iface_combinations=%u radios=%u wowlan=%p\n",
+		local->hw.queues, local->hw.offchannel_tx_hw_queue,
+		local->hw.wiphy->interface_modes, local->hw.wiphy->flags,
+		local->emulate_chanctx, local->hw.wiphy->n_iface_combinations,
+		local->hw.wiphy->n_radio, local->hw.wiphy->wowlan);
+
 	if (ieee80211_hw_check(hw, QUEUE_CONTROL) &&
 	    (local->hw.offchannel_tx_hw_queue == IEEE80211_INVAL_HW_QUEUE ||
-	     local->hw.offchannel_tx_hw_queue >= local->hw.queues))
+	     local->hw.offchannel_tx_hw_queue >= local->hw.queues)) {
+		pr_err("PORTOV_WIFI: rejecting QUEUE_CONTROL queues=%u offchannel=%u invalid=%u\n",
+		       local->hw.queues, local->hw.offchannel_tx_hw_queue,
+		       IEEE80211_INVAL_HW_QUEUE);
 		return -EINVAL;
+	}
 
 	if ((hw->wiphy->features & NL80211_FEATURE_TDLS_CHANNEL_SWITCH) &&
 	    (!local->ops->tdls_channel_switch ||
@@ -1206,8 +1216,10 @@ int ieee80211_register_hw(struct ieee80211_hw *hw)
 	}
 
 #ifdef CONFIG_PM
-	if (hw->wiphy->wowlan && (!local->ops->suspend || !local->ops->resume))
+	if (hw->wiphy->wowlan && (!local->ops->suspend || !local->ops->resume)) {
+		pr_err("PORTOV_WIFI: rejecting wowlan without suspend/resume ops\n");
 		return -EINVAL;
+	}
 #endif
 
 	if (local->emulate_chanctx) {
@@ -1216,8 +1228,11 @@ int ieee80211_register_hw(struct ieee80211_hw *hw)
 
 			comb = &local->hw.wiphy->iface_combinations[i];
 
-			if (comb->num_different_channels > 1)
+			if (comb->num_different_channels > 1) {
+				pr_err("PORTOV_WIFI: rejecting emulated chanctx combination %d channels=%u\n",
+				       i, comb->num_different_channels);
 				return -EINVAL;
+			}
 		}
 	}
 
@@ -1226,14 +1241,19 @@ int ieee80211_register_hw(struct ieee80211_hw *hw)
 			const struct wiphy_radio *radio = &hw->wiphy->radio[i];
 
 			if (!ieee80211_ifcomb_check(radio->iface_combinations,
-						    radio->n_iface_combinations))
+						    radio->n_iface_combinations)) {
+				pr_err("PORTOV_WIFI: rejecting radio %d interface combinations\n", i);
 				return -EINVAL;
+			}
 		}
 	} else {
 		if (!ieee80211_ifcomb_check(hw->wiphy->iface_combinations,
-					    hw->wiphy->n_iface_combinations))
+					    hw->wiphy->n_iface_combinations)) {
+			pr_err("PORTOV_WIFI: rejecting global interface combinations\n");
 			return -EINVAL;
+		}
 	}
+	pr_info("PORTOV_WIFI: early registration validation complete\n");
 
 	/* Only HW csum features are currently compatible with mac80211 */
 	if (WARN_ON(hw->netdev_features & ~MAC80211_SUPPORTED_FEATURES))
@@ -1264,6 +1284,10 @@ int ieee80211_register_hw(struct ieee80211_hw *hw)
 		sband = local->hw.wiphy->bands[band];
 		if (!sband)
 			continue;
+		pr_info("PORTOV_WIFI: band %d channels=%u rates=%u ht=%d htcap=0x%x vht=%d iftype_data=%u\n",
+			band, sband->n_channels, sband->n_bitrates,
+			sband->ht_cap.ht_supported, sband->ht_cap.cap,
+			sband->vht_cap.vht_supported, sband->n_iftype_data);
 
 		if (!dflt_chandef.chan) {
 			/*
@@ -1310,6 +1334,11 @@ int ieee80211_register_hw(struct ieee80211_hw *hw)
 		for_each_sband_iftype_data(sband, i, iftd) {
 			u8 he_40_mhz_cap;
 
+			pr_info("PORTOV_WIFI: band %d iftype %d types=0x%x he=%d he_phy0=0x%x eht=%d\n",
+				band, i, iftd->types_mask, iftd->he_cap.has_he,
+				iftd->he_cap.he_cap_elem.phy_cap_info[0],
+				iftd->eht_cap.has_eht);
+
 			supp_he = supp_he || iftd->he_cap.has_he;
 			supp_eht = supp_eht || iftd->eht_cap.has_eht;
 			supp_uhr = supp_uhr || iftd->uhr_cap.has_uhr;
@@ -1327,8 +1356,12 @@ int ieee80211_register_hw(struct ieee80211_hw *hw)
 						BIT(NL80211_IFTYPE_P2P_CLIENT)) &&
 			    sband->ht_cap.ht_supported &&
 			    sband->ht_cap.cap & IEEE80211_HT_CAP_SUP_WIDTH_20_40 &&
-			    !(iftd->he_cap.he_cap_elem.phy_cap_info[0] & he_40_mhz_cap))
+			    !(iftd->he_cap.he_cap_elem.phy_cap_info[0] & he_40_mhz_cap)) {
+				pr_err("PORTOV_WIFI: rejecting band %d HE/HT 40 MHz mismatch required=0x%x phy0=0x%x\n",
+				       band, he_40_mhz_cap,
+				       iftd->he_cap.he_cap_elem.phy_cap_info[0]);
 				return -EINVAL;
+			}
 
 			/* no support for per-band vendor elems with MLO */
 			if (WARN_ON(iftd->vendor_elems.len &&
@@ -1485,8 +1518,12 @@ int ieee80211_register_hw(struct ieee80211_hw *hw)
 		local->hw.wiphy->max_scan_ie_len -= local->scan_ies_len;
 
 	result = ieee80211_init_cipher_suites(local);
-	if (result < 0)
+	if (result < 0) {
+		pr_err("PORTOV_WIFI: cipher suite init failed %d\n", result);
 		goto fail_workqueue;
+	}
+	pr_info("PORTOV_WIFI: band validation complete channels=%d ht=%d vht=%d he=%d\n",
+		channels, supp_ht, supp_vht, supp_he);
 
 	if (!local->ops->remain_on_channel)
 		local->hw.wiphy->max_remain_on_channel_duration = 5000;
@@ -1558,14 +1595,19 @@ int ieee80211_register_hw(struct ieee80211_hw *hw)
 	ieee80211_led_init(local);
 
 	result = ieee80211_txq_setup_flows(local);
-	if (result)
+	if (result) {
+		pr_err("PORTOV_WIFI: txq flow setup failed %d\n", result);
 		goto fail_flows;
+	}
+	pr_info("PORTOV_WIFI: txq flow setup complete\n");
 
 	rtnl_lock();
 	result = ieee80211_init_rate_ctrl_alg(local,
 					      hw->rate_control_algorithm);
 	rtnl_unlock();
 	if (result < 0) {
+		pr_err("PORTOV_WIFI: rate control init failed %d algorithm=%s\n",
+		       result, hw->rate_control_algorithm ?: "(null)");
 		wiphy_debug(local->hw.wiphy,
 			    "Failed to initialize rate control algorithm\n");
 		goto fail_rate;
@@ -1627,9 +1669,14 @@ int ieee80211_register_hw(struct ieee80211_hw *hw)
 		wiphy_ext_feature_set(local->hw.wiphy,
 				      NL80211_EXT_FEATURE_EPPKE);
 
+	pr_info("PORTOV_WIFI: calling wiphy_register bands=%d modes=0x%x\n",
+		channels, local->hw.wiphy->interface_modes);
 	result = wiphy_register(local->hw.wiphy);
-	if (result < 0)
+	if (result < 0) {
+		pr_err("PORTOV_WIFI: wiphy_register failed %d\n", result);
 		goto fail_wiphy_register;
+	}
+	pr_info("PORTOV_WIFI: wiphy_register complete\n");
 
 	debugfs_hw_add(local);
 	rate_control_add_debugfs(local);

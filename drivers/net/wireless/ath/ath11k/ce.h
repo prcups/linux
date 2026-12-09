@@ -58,6 +58,8 @@ void ath11k_ce_byte_swap(void *mem, u32 len);
 #define CE_HOST_IE_3_SHIFT	0xC
 
 #define CE_RING_IDX_INCR(nentries_mask, idx) (((idx) + 1) & (nentries_mask))
+#define CE_RING_DELTA(nentries_mask, fromidx, toidx) \
+	(((int)(toidx) - (int)(fromidx)) & (nentries_mask))
 
 #define ATH11K_CE_RX_POST_RETRY_JIFFIES 50
 
@@ -123,6 +125,13 @@ struct ce_attr {
 
 #define CE_DESC_RING_ALIGN 8
 
+struct ath11k_ce_legacy_desc {
+	__le32 addr;
+	__le32 info;
+	__le32 nbytes_meta;
+	__le32 hash;
+};
+
 struct ath11k_ce_ring {
 	/* Number of entries in this ring; must be power of 2 */
 	unsigned int nentries;
@@ -141,6 +150,9 @@ struct ath11k_ce_ring {
 	unsigned int sw_index;
 	/* cached copy */
 	unsigned int write_index;
+	/* cached hardware completion index for legacy CE source rings */
+	unsigned int hw_index;
+	unsigned int desc_sz;
 
 	/* Start of DMA-coherent area reserved for descriptors */
 	/* Host address space */
@@ -187,11 +199,16 @@ struct ath11k_ce {
 	/* Protects rings of all ce pipes */
 	spinlock_t ce_lock;
 	struct ath11k_hp_update_timer hp_timer[CE_COUNT_MAX];
+	/* Adrastea stores each CE's SRRI/DRRI pair in one coherent u32. */
+	u32 *rri_on_ddr;
+	dma_addr_t rri_on_ddr_paddr;
 };
 
 extern const struct ce_attr ath11k_host_ce_config_ipq8074[];
 extern const struct ce_attr ath11k_host_ce_config_qca6390[];
 extern const struct ce_attr ath11k_host_ce_config_qcn9074[];
+
+extern const struct ce_attr ath11k_host_ce_config_adrastea[];
 
 void ath11k_ce_cleanup_pipes(struct ath11k_base *ab);
 void ath11k_ce_rx_replenish_retry(struct timer_list *t);

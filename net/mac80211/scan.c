@@ -389,8 +389,11 @@ static bool ieee80211_prep_hw_scan(struct ieee80211_sub_if_data *sdata)
 	req = rcu_dereference_protected(local->scan_req,
 					lockdep_is_held(&local->hw.wiphy->mtx));
 
-	if (test_bit(SCAN_HW_CANCELLED, &local->scanning))
+	if (test_bit(SCAN_HW_CANCELLED, &local->scanning)) {
+		pr_info("PORTOV_WIFI: prep_hw_scan cancelled scanning=%lx\n",
+			local->scanning);
 		return false;
+	}
 
 	if (ieee80211_hw_check(&local->hw, SINGLE_SCAN_ON_ALL_BANDS)) {
 		local->hw_scan_req->req.n_channels = req->n_channels;
@@ -401,8 +404,11 @@ static bool ieee80211_prep_hw_scan(struct ieee80211_sub_if_data *sdata)
 		}
 	} else {
 		do {
-			if (local->hw_scan_band == NUM_NL80211_BANDS)
+			if (local->hw_scan_band == NUM_NL80211_BANDS) {
+				pr_info("PORTOV_WIFI: prep_hw_scan exhausted bands req_channels=%u\n",
+					req->n_channels);
 				return false;
+			}
 
 			n_chans = &local->hw_scan_req->req.n_channels;
 			*n_chans = 0;
@@ -433,8 +439,15 @@ static bool ieee80211_prep_hw_scan(struct ieee80211_sub_if_data *sdata)
 					 req->ie, req->ie_len,
 					 bands_used, req->rates, &chandef,
 					 flags);
-	if (ielen < 0)
+	if (ielen < 0) {
+		pr_info("PORTOV_WIFI: prep_hw_scan IE build failed %d channels=%u bands=%#x buf=%d req_ie=%zu scan_ie=%d\n",
+			ielen, local->hw_scan_req->req.n_channels, bands_used,
+			local->hw_scan_ies_bufsize, req->ie_len, local->scan_ies_len);
 		return false;
+	}
+	pr_info("PORTOV_WIFI: prep_hw_scan complete channels=%u bands=%#x ie_len=%d buf=%d\n",
+		local->hw_scan_req->req.n_channels, bands_used, ielen,
+		local->hw_scan_ies_bufsize);
 	local->hw_scan_req->req.ie_len = ielen;
 	local->hw_scan_req->req.no_cck = req->no_cck;
 	ether_addr_copy(local->hw_scan_req->req.mac_addr, req->mac_addr);
@@ -761,7 +774,12 @@ static int __ieee80211_start_scan(struct ieee80211_sub_if_data *sdata,
 	if (hw_scan) {
 		u8 *ies;
 
-		local->hw_scan_ies_bufsize = local->scan_ies_len + req->ie_len;
+		/* The generated probe request can include driver-independent
+		 * capability IEs that are not fully covered by scan_ies_len on this
+		 * bring-up kernel.  Keep bounded headroom so a failed build cannot
+		 * leave an uninitialised IE length for the driver.
+		 */
+		local->hw_scan_ies_bufsize = local->scan_ies_len + req->ie_len + 512;
 
 		if (ieee80211_hw_check(&local->hw, SINGLE_SCAN_ON_ALL_BANDS)) {
 			int i, n_bands = 0;
@@ -876,8 +894,10 @@ static int __ieee80211_start_scan(struct ieee80211_sub_if_data *sdata,
 	ieee80211_recalc_idle(local);
 
 	if (hw_scan) {
-		WARN_ON(!ieee80211_prep_hw_scan(sdata));
-		rc = drv_hw_scan(local, sdata, local->hw_scan_req);
+		if (WARN_ON(!ieee80211_prep_hw_scan(sdata)))
+			rc = -EINVAL;
+		else
+			rc = drv_hw_scan(local, sdata, local->hw_scan_req);
 	} else {
 		rc = ieee80211_start_sw_scan(local, sdata);
 	}

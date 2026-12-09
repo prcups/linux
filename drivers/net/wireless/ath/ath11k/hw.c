@@ -1798,6 +1798,136 @@ const struct service_to_pipe ath11k_target_service_to_ce_map_wlan_qca6390[] = {
 	},
 };
 
+const struct ce_pipe_config ath11k_target_ce_config_wlan_adrastea[] = {
+	{
+		.pipenum = __cpu_to_le32(0),
+		.pipedir = __cpu_to_le32(PIPEDIR_OUT),
+		.nentries = __cpu_to_le32(32),
+		.nbytes_max = __cpu_to_le32(2048),
+		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
+	},
+	{
+		.pipenum = __cpu_to_le32(1),
+		.pipedir = __cpu_to_le32(PIPEDIR_IN),
+		.nentries = __cpu_to_le32(32),
+		.nbytes_max = __cpu_to_le32(2048),
+		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
+	},
+	{
+		.pipenum = __cpu_to_le32(2),
+		.pipedir = __cpu_to_le32(PIPEDIR_IN),
+		.nentries = __cpu_to_le32(64),
+		.nbytes_max = __cpu_to_le32(2048),
+		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
+	},
+	{
+		.pipenum = __cpu_to_le32(3),
+		.pipedir = __cpu_to_le32(PIPEDIR_OUT),
+		.nentries = __cpu_to_le32(32),
+		.nbytes_max = __cpu_to_le32(2048),
+		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
+	},
+	{
+		.pipenum = __cpu_to_le32(4),
+		.pipedir = __cpu_to_le32(PIPEDIR_OUT),
+		.nentries = __cpu_to_le32(256),
+		.nbytes_max = __cpu_to_le32(256),
+		.flags = __cpu_to_le32(CE_ATTR_FLAGS | CE_ATTR_DIS_INTR),
+	},
+	{
+		.pipenum = __cpu_to_le32(5),
+		.pipedir = __cpu_to_le32(PIPEDIR_OUT),
+		.nentries = __cpu_to_le32(1024),
+		.nbytes_max = __cpu_to_le32(64),
+		.flags = __cpu_to_le32(CE_ATTR_FLAGS | CE_ATTR_DIS_INTR),
+	},
+	{
+		.pipenum = __cpu_to_le32(6),
+		.pipedir = __cpu_to_le32(PIPEDIR_INOUT),
+		.nentries = __cpu_to_le32(32),
+		.nbytes_max = __cpu_to_le32(16384),
+		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
+	},
+	{
+		.pipenum = __cpu_to_le32(7),
+		.pipedir = __cpu_to_le32(PIPEDIR_INOUT_H2H),
+		.nentries = __cpu_to_le32(0),
+		.nbytes_max = __cpu_to_le32(0),
+		.flags = __cpu_to_le32(CE_ATTR_FLAGS | CE_ATTR_DIS_INTR),
+	},
+	{
+		.pipenum = __cpu_to_le32(8),
+		.pipedir = __cpu_to_le32(PIPEDIR_IN),
+		.nentries = __cpu_to_le32(32),
+		.nbytes_max = __cpu_to_le32(2048),
+		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
+	},
+	{
+		.pipenum = __cpu_to_le32(9),
+		.pipedir = __cpu_to_le32(PIPEDIR_IN),
+		.nentries = __cpu_to_le32(32),
+		.nbytes_max = __cpu_to_le32(2048),
+		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
+	},
+	{
+		.pipenum = __cpu_to_le32(10),
+		.pipedir = __cpu_to_le32(PIPEDIR_IN),
+		.nentries = __cpu_to_le32(32),
+		.nbytes_max = __cpu_to_le32(2048),
+		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
+	},
+	{
+		.pipenum = __cpu_to_le32(11),
+		.pipedir = __cpu_to_le32(PIPEDIR_IN),
+		.nentries = __cpu_to_le32(32),
+		.nbytes_max = __cpu_to_le32(2048),
+		.flags = __cpu_to_le32(CE_ATTR_FLAGS),
+	},
+};
+
+const struct service_to_pipe ath11k_target_service_to_ce_map_wlan_adrastea[] = {
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_WMI_DATA_VO),
+	  __cpu_to_le32(PIPEDIR_OUT), __cpu_to_le32(3) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_WMI_DATA_VO),
+	  __cpu_to_le32(PIPEDIR_IN), __cpu_to_le32(2) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_WMI_DATA_BK),
+	  __cpu_to_le32(PIPEDIR_OUT), __cpu_to_le32(3) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_WMI_DATA_BK),
+	  __cpu_to_le32(PIPEDIR_IN), __cpu_to_le32(2) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_WMI_DATA_BE),
+	  __cpu_to_le32(PIPEDIR_OUT), __cpu_to_le32(3) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_WMI_DATA_BE),
+	  __cpu_to_le32(PIPEDIR_IN), __cpu_to_le32(2) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_WMI_DATA_VI),
+	  __cpu_to_le32(PIPEDIR_OUT), __cpu_to_le32(3) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_WMI_DATA_VI),
+	  __cpu_to_le32(PIPEDIR_IN), __cpu_to_le32(2) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_WMI_CONTROL),
+	  __cpu_to_le32(PIPEDIR_OUT), __cpu_to_le32(3) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_WMI_CONTROL),
+	  __cpu_to_le32(PIPEDIR_IN), __cpu_to_le32(2) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_RSVD_CTRL),
+	  __cpu_to_le32(PIPEDIR_OUT), __cpu_to_le32(0) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_RSVD_CTRL),
+	  __cpu_to_le32(PIPEDIR_IN), __cpu_to_le32(2) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_TEST_RAW_STREAMS),
+	  __cpu_to_le32(PIPEDIR_OUT), __cpu_to_le32(0) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_TEST_RAW_STREAMS),
+	  __cpu_to_le32(PIPEDIR_IN), __cpu_to_le32(2) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_HTT_DATA_MSG),
+	  __cpu_to_le32(PIPEDIR_OUT), __cpu_to_le32(4) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_HTT_DATA_MSG),
+	  __cpu_to_le32(PIPEDIR_IN), __cpu_to_le32(1) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_IPA_TX),
+	  __cpu_to_le32(PIPEDIR_OUT), __cpu_to_le32(5) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_HTT_DATA2_MSG),
+	  __cpu_to_le32(PIPEDIR_IN), __cpu_to_le32(9) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_HTT_DATA3_MSG),
+	  __cpu_to_le32(PIPEDIR_IN), __cpu_to_le32(10) },
+	{ __cpu_to_le32(ATH11K_HTC_SVC_ID_PKT_LOG),
+	  __cpu_to_le32(PIPEDIR_IN), __cpu_to_le32(11) },
+};
+
 /* Target firmware's Copy Engine configuration. */
 const struct ce_pipe_config ath11k_target_ce_config_wlan_qcn9074[] = {
 	/* CE0: host->target HTC control and raw streams */
@@ -2068,6 +2198,9 @@ const struct ath11k_hw_ring_mask ath11k_hw_ring_mask_wcn6750 = {
 	},
 	.host2rxdma = {
 	},
+};
+
+const struct ath11k_hw_ring_mask ath11k_hw_ring_mask_adrastea = {
 };
 
 /* Target firmware's Copy Engine configuration for IPQ5018 */
@@ -2704,6 +2837,59 @@ const struct ath11k_hw_regs wcn6750_regs = {
 	/* REO misc control register, used for fragment
 	 * destination ring config in WCN6750.
 	 */
+	.hal_reo1_misc_ctl = 0x000005d8,
+};
+
+const struct ath11k_hw_regs adrastea_regs = {
+	.hal_tcl1_ring_base_lsb = 0x00000694,
+	.hal_tcl1_ring_base_msb = 0x00000698,
+	.hal_tcl1_ring_id = 0x0000069c,
+	.hal_tcl1_ring_misc = 0x000006a4,
+	.hal_tcl1_ring_tp_addr_lsb = 0x000006b0,
+	.hal_tcl1_ring_tp_addr_msb = 0x000006b4,
+	.hal_tcl1_ring_consumer_int_setup_ix0 = 0x000006c4,
+	.hal_tcl1_ring_consumer_int_setup_ix1 = 0x000006c8,
+	.hal_tcl1_ring_msi1_base_lsb = 0x000006dc,
+	.hal_tcl1_ring_msi1_base_msb = 0x000006e0,
+	.hal_tcl1_ring_msi1_data = 0x000006e4,
+	.hal_tcl2_ring_base_lsb = 0x000006ec,
+	.hal_tcl_ring_base_lsb = 0x0000079c,
+	.hal_tcl_status_ring_base_lsb = 0x000008a4,
+	.hal_reo1_ring_base_lsb = 0x000001ec,
+	.hal_reo1_ring_base_msb = 0x000001f0,
+	.hal_reo1_ring_id = 0x000001f4,
+	.hal_reo1_ring_misc = 0x000001fc,
+	.hal_reo1_ring_hp_addr_lsb = 0x00000200,
+	.hal_reo1_ring_hp_addr_msb = 0x00000204,
+	.hal_reo1_ring_producer_int_setup = 0x00000210,
+	.hal_reo1_ring_msi1_base_lsb = 0x00000234,
+	.hal_reo1_ring_msi1_base_msb = 0x00000238,
+	.hal_reo1_ring_msi1_data = 0x0000023c,
+	.hal_reo2_ring_base_lsb = 0x00000244,
+	.hal_reo1_aging_thresh_ix_0 = 0x00000564,
+	.hal_reo1_aging_thresh_ix_1 = 0x00000568,
+	.hal_reo1_aging_thresh_ix_2 = 0x0000056c,
+	.hal_reo1_aging_thresh_ix_3 = 0x00000570,
+	.hal_reo1_ring_hp = 0x00003028,
+	.hal_reo1_ring_tp = 0x0000302c,
+	.hal_reo2_ring_hp = 0x00003030,
+	.hal_reo_tcl_ring_base_lsb = 0x000003fc,
+	.hal_reo_tcl_ring_hp = 0x00003058,
+	.hal_reo_cmd_ring_base_lsb = 0x000000e4,
+	.hal_reo_cmd_ring_hp = 0x00003010,
+	.hal_reo_status_ring_base_lsb = 0x00000504,
+	.hal_sw2reo_ring_base_lsb = 0x0000013c,
+	.hal_sw2reo_ring_hp = 0x00003018,
+	.hal_seq_wcss_umac_ce0_src_reg = 0x00240000,
+	.hal_seq_wcss_umac_ce0_dst_reg = 0x00241000,
+	.hal_seq_wcss_umac_ce1_src_reg = 0x00242000,
+	.hal_seq_wcss_umac_ce1_dst_reg = 0x00243000,
+	.hal_wbm_idle_link_ring_base_lsb = 0x00000874,
+	.hal_wbm_idle_link_ring_misc = 0x00000884,
+	.hal_wbm_release_ring_base_lsb = 0x000001ec,
+	.hal_wbm0_release_ring_base_lsb = 0x00000924,
+	.hal_wbm1_release_ring_base_lsb = 0x0000097c,
+	.hal_shadow_base_addr = 0x00000504,
 	.hal_reo1_misc_ctl = 0x000005d8,
 };
 
