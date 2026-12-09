@@ -603,6 +603,7 @@
 		vddrf-supply = <&bt_vdd_core>;
 		vddxo-supply = <&bt_vdd_xo>;
 		qcom,local-bd-address-broken;
+		qcom,portov-probe-only;
 	};
 };
 

@@ -2545,6 +2545,34 @@ static int qca_serdev_probe(struct serdev_device *serdev)
 		}
 	}
 	
+	if (device_property_read_bool(&serdev->dev,
+				      "qcom,portov-probe-only")) {
+		err = qca_regulator_enable(qcadev);
+		if (!err)
+			err = serdev_device_open(serdev);
+		if (!err) {
+			u8 pulse = QCA_WCN3990_POWERON_PULSE;
+			unsigned int actual;
+
+			actual = serdev_device_set_baudrate(serdev, 115200);
+			serdev_device_write_flush(serdev);
+			serdev_device_set_flow_control(serdev, false);
+			serdev_device_set_rts(serdev, false);
+			err = serdev_device_write_buf(serdev, &pulse, sizeof(pulse));
+			if (err == sizeof(pulse)) {
+				serdev_device_wait_until_sent(serdev, CMD_TRANS_TIMEOUT);
+				msleep(100);
+				err = 0;
+			}
+			serdev_device_set_flow_control(serdev, true);
+			serdev_device_set_rts(serdev, true);
+			dev_warn(&serdev->dev,
+				 "PORTOV_BT: direct power-on pulse baud=%u result=%d\n",
+				 actual, err);
+		}
+		return err;
+	}
+
 	err = hci_uart_register_device(&qcadev->serdev_hu, &qca_proto);
 	if (err) {
 		BT_ERR("serdev registration failed");
