@@ -2023,6 +2023,23 @@ static const struct uart_ops qcom_geni_uart_pops = {
 	.get_mctrl = qcom_geni_serial_get_mctrl,
 };
 
+static const struct uart_ops qcom_geni_portov_pops = {
+	.tx_empty = qcom_geni_serial_tx_empty,
+	.stop_tx = qcom_geni_serial_stop_tx_fifo,
+	.start_tx = qcom_geni_serial_start_tx_fifo,
+	.start_rx = qcom_geni_serial_start_rx_dma,
+	.stop_rx = qcom_geni_serial_stop_rx_dma,
+	.set_termios = qcom_geni_serial_set_termios,
+	.startup = qcom_geni_serial_startup,
+	.request_port = qcom_geni_serial_request_port,
+	.config_port = qcom_geni_serial_config_port,
+	.shutdown = qcom_geni_serial_shutdown,
+	.flush_buffer = qcom_geni_serial_flush_buffer_fifo,
+	.type = qcom_geni_serial_get_type,
+	.set_mctrl = qcom_geni_serial_set_mctrl,
+	.get_mctrl = qcom_geni_serial_get_mctrl,
+};
+
 static int qcom_geni_serial_panic_notifier(struct notifier_block *nb,
 					   unsigned long action, void *data)
 {
@@ -2081,6 +2098,11 @@ static int qcom_geni_serial_probe(struct platform_device *pdev)
 	port->se.wrapper = dev_get_drvdata(pdev->dev.parent);
 
 	if (!data->console && device_property_read_bool(&pdev->dev,
+						     "qcom,portov-fifo-tx-dma-rx")) {
+		uport->ops = &qcom_geni_portov_pops;
+		dev_warn(&pdev->dev,
+			 "PORTOV_UART: using FIFO TX with DMA RX\n");
+	} else if (!data->console && device_property_read_bool(&pdev->dev,
 						     "qcom,portov-force-fifo")) {
 		uport->ops = &qcom_geni_console_pops;
 		dev_warn(&pdev->dev,
