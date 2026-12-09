@@ -1397,7 +1397,10 @@ static int qcom_geni_serial_port_setup(struct uart_port *uport)
 	geni_se_config_packing(&port->se, BITS_PER_BYTE, BYTES_PER_FIFO_WORD,
 			       false, true, true);
 	geni_se_init(&port->se, UART_RX_WM, port->rx_fifo_depth - 2);
-	geni_se_select_mode(&port->se, port->dev_data->mode);
+	if (device_property_read_bool(uport->dev, "qcom,portov-force-fifo"))
+		geni_se_select_mode(&port->se, GENI_SE_FIFO);
+	else
+		geni_se_select_mode(&port->se, port->dev_data->mode);
 	port->setup = true;
 
 	return 0;
@@ -1917,6 +1920,13 @@ static int qcom_geni_serial_probe(struct platform_device *pdev)
 	port->dev_data = data;
 	port->se.dev = &pdev->dev;
 	port->se.wrapper = dev_get_drvdata(pdev->dev.parent);
+
+	if (!data->console && device_property_read_bool(&pdev->dev,
+						     "qcom,portov-force-fifo")) {
+		uport->ops = &qcom_geni_console_pops;
+		dev_warn(&pdev->dev,
+			 "PORTOV_UART: forcing FIFO transfer mode\n");
+	}
 
 	ret = port->dev_data->resources_init(&port->se);
 	if (ret)
