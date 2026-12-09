@@ -863,6 +863,13 @@ static void qcom_geni_serial_start_tx_fifo(struct uart_port *uport)
 	unsigned char c;
 	u32 irq_en;
 
+	if (device_property_read_bool(uport->dev,
+				      "qcom,portov-suppress-tx-irq")) {
+		dev_warn(uport->dev,
+			 "PORTOV_UART: TX queued with watermark IRQ suppressed\n");
+		return;
+	}
+
 	/*
 	 * Start a new transfer in case the previous command was cancelled and
 	 * left data in the FIFO which may prevent the watermark interrupt
