@@ -921,6 +921,19 @@
 			clock-names = "m-ahb", "s-ahb";
 			status = "disabled";
 
+			uart11: serial@a94000 {
+				compatible = "qcom,geni-uart";
+				reg = <0 0x00a94000 0 0x4000>;
+				interrupts-extended = <&intc GIC_SPI 358 IRQ_TYPE_LEVEL_HIGH>,
+						      <&tlmm 17 IRQ_TYPE_EDGE_FALLING>;
+				clocks = <&gcc GCC_QUPV3_WRAP1_S5_CLK>;
+				clock-names = "se";
+				interconnects = <&clk_virt MASTER_QUP_CORE_1 &clk_virt SLAVE_QUP_CORE_1>,
+					       <&gem_noc MASTER_APPSS_PROC &cnoc2 SLAVE_QUP_1>;
+				interconnect-names = "qup-core", "qup-config";
+				status = "disabled";
+			};
+
 			spi_touch: spi@a8c000 {
 				compatible = "qcom,geni-spi";
 				reg = <0 0x00a8c000 0 0x4000>;

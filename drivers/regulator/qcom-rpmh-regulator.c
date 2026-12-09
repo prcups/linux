@@ -1665,8 +1665,10 @@ static const struct rpmh_vreg_init_data pm6450_vreg_data[] = {
 	RPMH_VREG("ldo5", LDO, 5, &pm6450_ldo_30ma, NULL),
 	RPMH_VREG("ldo7", LDO, 7, &pm6450_ldo_30ma, NULL),
 	RPMH_VREG("ldo13", LDO, 13, &pm6450_ldo_30ma, NULL),
+	RPMH_VREG("ldo14", LDO, 14, &pm6450_ldo_30ma, NULL),
 	RPMH_VREG("ldo16", LDO, 16, &pm6450_ldo_30ma, NULL),
 	RPMH_VREG("ldo19", LDO, 19, &pm6450_ldo_10ma, NULL),
+	RPMH_VREG("ldo22", LDO, 22, &pm6450_ldo_10ma, NULL),
 	RPMH_VREG("ldo23", LDO, 23, &pm6450_ldo_10ma, NULL),
 	/*
 	 * UFS VCC is selected at power-on (2.4 V or 2.96 V) according to

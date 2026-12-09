@@ -18,6 +18,7 @@
 
 	aliases {
 		serial0 = &uart3;
+		serial1 = &uart11;
 		spi1 = &spi_touch;
 	};
 
@@ -495,6 +496,47 @@
 						   RPMH_REGULATOR_MODE_HPM>;
 			regulator-allow-set-load;
 		};
+
+		bt_vdd_core: ldo14 {
+			regulator-name = "bt_vdd_core";
+			regulator-min-microvolt = <1304000>;
+			regulator-max-microvolt = <1304000>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
+		};
+
+		bt_vdd_io: ldo22 {
+			regulator-name = "bt_vdd_io";
+			regulator-min-microvolt = <1700000>;
+			regulator-max-microvolt = <1900000>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
+		};
+	};
+
+	regulators-1 {
+		compatible = "qcom,pm6150l-rpmh-regulators";
+		qcom,pmic-id = "e";
+
+		bt_vdd_xo: ldo1 {
+			regulator-name = "bt_vdd_xo";
+			regulator-min-microvolt = <1680000>;
+			regulator-max-microvolt = <1900000>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
+		};
+
+		bt_vdd_rf: ldo10 {
+			regulator-name = "bt_vdd_rf";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3300000>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
+		};
 	};
 };
 
@@ -520,6 +562,19 @@
 };
 
 &tlmm {
+	bt_uart_pins: bt-uart-state {
+		cts-pins { pins = "gpio14"; function = "qup1_se5_l0"; drive-strength = <2>; bias-disable; };
+		rts-pins { pins = "gpio15"; function = "qup1_se5_l1"; drive-strength = <2>; bias-pull-down; };
+		tx-pins { pins = "gpio16"; function = "qup1_se5_l2"; drive-strength = <2>; bias-pull-up; };
+		rx-pins { pins = "gpio17"; function = "qup1_se5_l3"; drive-strength = <2>; bias-disable; };
+	};
+	bt_uart_sleep_pins: bt-uart-sleep-state {
+		cts-pins { pins = "gpio14"; function = "gpio"; drive-strength = <2>; bias-pull-down; };
+		rts-pins { pins = "gpio15"; function = "gpio"; drive-strength = <2>; bias-pull-down; };
+		tx-pins { pins = "gpio16"; function = "gpio"; drive-strength = <2>; bias-pull-up; };
+		rx-pins { pins = "gpio17"; function = "gpio"; drive-strength = <2>; bias-pull-down; };
+	};
+
 	touch_spi_pins: touch-spi-state {
 		data0-pins { pins = "gpio10"; function = "qup1_se3_l0"; drive-strength = <6>; bias-disable; };
 		data1-pins { pins = "gpio11"; function = "qup1_se3_l1"; drive-strength = <6>; bias-disable; };
@@ -531,6 +586,23 @@
 		function = "gpio";
 		drive-strength = <8>;
 		bias-pull-up;
+	};
+};
+
+&uart11 {
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&bt_uart_pins>;
+	pinctrl-1 = <&bt_uart_sleep_pins>;
+	status = "okay";
+
+	bluetooth {
+		compatible = "qcom,wcn3990-bt";
+		max-speed = <3200000>;
+		vddio-supply = <&bt_vdd_io>;
+		vddch0-supply = <&bt_vdd_rf>;
+		vddrf-supply = <&bt_vdd_core>;
+		vddxo-supply = <&bt_vdd_xo>;
+		qcom,local-bd-address-broken;
 	};
 };
 
