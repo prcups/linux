@@ -228,6 +228,7 @@ struct qca_serdev {
 	u32 init_speed;
 	u32 oper_speed;
 	bool bdaddr_property_broken;
+	u32 portov_late_setup_retry_ms;
 	bool support_hfp_hw_offload;
 	const char *firmware_name[2];
 };
@@ -1914,6 +1915,7 @@ static int qca_setup(struct hci_uart *hu)
 	struct qca_data *qca = hu->priv;
 	unsigned int speed, qca_baudrate = QCA_BAUDRATE_115200;
 	unsigned int retries = 0;
+	bool late_retry_done = false;
 	enum qca_btsoc_type soc_type = qca_soc_type(hu);
 	const char *firmware_name = qca_get_firmware_name(hu);
 	const char *rampatch_name = qca_get_rampatch_name(hu);
@@ -2068,6 +2070,24 @@ out:
 				}
 			}
 			retries++;
+			goto retry;
+		}
+
+		if (qcadev && qcadev->portov_late_setup_retry_ms &&
+		    !late_retry_done) {
+			bt_dev_warn(hdev, "delaying final setup retry by %u ms",
+				    qcadev->portov_late_setup_retry_ms);
+			if (hu->serdev) {
+				serdev_device_close(hu->serdev);
+				msleep(qcadev->portov_late_setup_retry_ms);
+				ret = serdev_device_open(hu->serdev);
+				if (ret) {
+					bt_dev_err(hdev, "failed to reopen port for late retry");
+					return ret;
+				}
+			}
+			late_retry_done = true;
+			retries = 0;
 			goto retry;
 		}
 		return ret;
@@ -2419,6 +2439,8 @@ static int qca_serdev_probe(struct serdev_device *serdev)
 
 	qcadev->bdaddr_property_broken = device_property_read_bool(&serdev->dev,
 			"qcom,local-bd-address-broken");
+	device_property_read_u32(&serdev->dev, "qcom,portov-late-setup-retry-ms",
+				 &qcadev->portov_late_setup_retry_ms);
 
 	if (data)
 		qcadev->btsoc_type = data->soc_type;
