@@ -7,6 +7,7 @@
 
 #include "sm7435.dtsi"
 
+#include <dt-bindings/firmware/qcom,scm.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
@@ -132,6 +133,17 @@
 
 &reserved_memory {
 	/* Preserve the firmware memory layout used by portov. */
+	rmtfs_mem: rmtfs-mem {
+		compatible = "qcom,rmtfs-mem";
+		size = <0x0 0x280000>;
+		alignment = <0x0 0x1000>;
+		alloc-ranges = <0x0 0x80000000 0x0 0x68e00000>;
+		no-map;
+
+		qcom,client-id = <1>;
+		qcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
+	};
+
 	memory@80000000 {
 		reg = <0x0 0x80000000 0x0 0x600000>;
 		no-map;
@@ -785,12 +797,32 @@
 	status = "okay";
 };
 
-&remoteproc_mpss {
-	memory-region = <&mpss_mem>;
+&smp2p_ipa_out {
 	status = "okay";
 };
 
+&smp2p_ipa_in {
+	status = "okay";
+};
+
+&ipa_imem {
+	status = "okay";
+};
+
+&remoteproc_mpss {
+	memory-region = <&mpss_mem>;
+	status = "okay";
+
+	glink-edge {
+		modem-ds {
+			qcom,glink-channels = "DS";
+			qcom,intents = <0x4000 2>;
+		};
+	};
+};
+
 &ipa {
+	status = "okay";
 	qcom,gsi-loader = "self";
 	memory-region = <&ipa_fw_mem>;
 	firmware-name = "ipa_fws.mdt";
