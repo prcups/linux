@@ -8,6 +8,7 @@
 #include <linux/module.h>
 #include <linux/qrtr.h>
 #include <linux/workqueue.h>
+#include <linux/delay.h>
 #include <net/sock.h>
 
 #include "qrtr.h"
@@ -219,6 +220,7 @@ static int announce_servers(struct sockaddr_qrtr *sq)
 	struct qrtr_node *node;
 	unsigned long index;
 	int ret;
+	int retry;
 
 	node = node_get(qrtr_ns.local_node);
 	if (!node)
@@ -227,11 +229,22 @@ static int announce_servers(struct sockaddr_qrtr *sq)
 	/* Announce the list of servers registered in this node */
 	xa_for_each(&node->servers, index, srv) {
 		ret = service_announce_new(sq, srv);
+		/*
+		 * The remote node may send HELLO before our local HELLO has
+		 * completed. Retry briefly so the local HELLO worker can make
+		 * the endpoint ready for subsequent control messages.
+		 */
+		for (retry = 0; ret == -EAGAIN && retry < 10; retry++) {
+			msleep(100);
+			ret = service_announce_new(sq, srv);
+		}
 		if (ret < 0) {
 			if (ret == -ENODEV)
 				continue;
 
-			pr_err("failed to announce new service\n");
+			pr_err("failed to announce service %u:0x%x at %u:%u: %d\n",
+			       srv->service, srv->instance, srv->node,
+			       srv->port, ret);
 			return ret;
 		}
 	}
@@ -329,6 +342,7 @@ static int server_del(struct qrtr_node *node, unsigned int port, bool bcast)
 
 static int ctrl_cmd_hello(struct sockaddr_qrtr *sq)
 {
+	pr_info("QRTR hello from %u:%u\n", sq->sq_node, sq->sq_port);
 	return announce_servers(sq);
 }
 
@@ -489,7 +503,9 @@ static int ctrl_cmd_new_server(struct sockaddr_qrtr *from,
 	if (srv->node == qrtr_ns.local_node) {
 		ret = service_announce_new(&qrtr_ns.bcast_sq, srv);
 		if (ret < 0) {
-			pr_err("failed to announce new service\n");
+			pr_err("failed to announce service %u:0x%x at %u:%u: %d\n",
+			       srv->service, srv->instance, srv->node,
+			       srv->port, ret);
 			return ret;
 		}
 	}
@@ -542,6 +558,9 @@ static int ctrl_cmd_new_lookup(struct sockaddr_qrtr *from,
 	struct qrtr_node *node;
 	unsigned long node_idx;
 	unsigned long srv_idx;
+
+	pr_info("QRTR lookup from %u:%u for service %u instance 0x%x\n",
+		from->sq_node, from->sq_port, service, instance);
 
 	/* Accept only local observers */
 	if (from->sq_node != qrtr_ns.local_node)
