@@ -20,6 +20,11 @@
 #define NUM_MAX_VMIDS		2
 
 static dev_t qcom_rmtfs_mem_major;
+static bool tolerate_scm_einval;
+
+module_param_named(tolerate_scm_einval, tolerate_scm_einval, bool, 0600);
+MODULE_PARM_DESC(tolerate_scm_einval,
+		 "Continue when qcom_scm_assign_mem returns -EINVAL (diagnostic only)");
 
 struct qcom_rmtfs_mem {
 	struct device dev;
@@ -273,8 +278,14 @@ static int qcom_rmtfs_mem_probe(struct platform_device *pdev)
 		ret = qcom_scm_assign_mem(rmtfs_mem->addr, rmtfs_mem->size,
 					  &rmtfs_mem->perms, perms, num_vmids + 1);
 		if (ret < 0) {
-			dev_err(&pdev->dev, "assign memory failed\n");
-			goto remove_cdev;
+			if (ret == -EINVAL && tolerate_scm_einval) {
+				dev_warn(&pdev->dev,
+					 "assign memory unsupported; continuing without VMID permissions\n");
+				rmtfs_mem->perms = 0;
+			} else {
+				dev_err(&pdev->dev, "assign memory failed: %d\n", ret);
+				goto remove_cdev;
+			}
 		}
 	}
 
