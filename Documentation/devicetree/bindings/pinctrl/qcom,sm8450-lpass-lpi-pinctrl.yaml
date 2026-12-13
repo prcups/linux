@@ -21,6 +21,7 @@ properties:
           - enum:
               - qcom,qcs8300-lpass-lpi-pinctrl
               - qcom,sa8775p-lpass-lpi-pinctrl
+              - qcom,sm7435-lpass-lpi-pinctrl
           - const: qcom,sm8450-lpass-lpi-pinctrl
 
   reg:
