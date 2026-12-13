@@ -13,16 +13,98 @@
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+#include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>
 #include <dt-bindings/spmi/spmi.h>
 
 / {
 	model = "Motorola moto g67 power 5G";
 	compatible = "motorola,portov", "qcom,sm7435";
+	qcom,msm-id = <0x219 0x10000 0x297 0x10000 0x265 0x10000>;
+	qcom,board-id = <0x00 0x00>;
+	channel-id-map = [00];
 
 	aliases {
 		serial0 = &uart3;
 		serial1 = &uart11;
 		spi1 = &spi_touch;
+		i2c0 = &i2c_amp;
+	};
+
+	wcd937x: audio-codec {
+		compatible = "qcom,wcd9375-codec", "qcom,wcd9370-codec";
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&wcd_reset_pins>;
+
+		reset-gpios = <&tlmm 102 GPIO_ACTIVE_LOW>;
+
+		vdd-buck-supply = <&audio_vdd_buck>;
+		vdd-rxtx-supply = <&audio_vdd_rxtx>;
+		vdd-px-supply = <&audio_vdd_rxtx>;
+		vdd-mic-bias-supply = <&mic_bias>;
+
+		qcom,micbias1-microvolt = <2800000>;
+		qcom,micbias2-microvolt = <2800000>;
+		qcom,micbias3-microvolt = <2800000>;
+		qcom,micbias4-microvolt = <2800000>;
+		qcom,mbhc-buttons-vthreshold-microvolt =
+			<75000 150000 237000 500000 500000 500000 500000 500000>;
+		qcom,mbhc-headset-vthreshold-microvolt = <1700000>;
+		qcom,mbhc-headphone-vthreshold-microvolt = <50000>;
+		qcom,rx-device = <&wcd_rx>;
+		qcom,tx-device = <&wcd_tx>;
+
+		#sound-dai-cells = <1>;
+	};
+
+	sound {
+		compatible = "motorola,portov-sndcard", "qcom,qcm6490-idp-sndcard";
+		model = "portov-wcd937x";
+
+		audio-routing =
+			"IN1_HPHL", "HPHL_OUT",
+			"IN2_HPHR", "HPHR_OUT",
+			"AMIC1", "Analog Mic1",
+			"AMIC1", "MIC BIAS1",
+			"AMIC2", "Analog Mic2",
+			"AMIC2", "MIC BIAS2",
+			"AMIC3", "Analog Mic3",
+			"AMIC3", "MIC BIAS3",
+			"TX SWR_ADC0", "ADC1_OUTPUT",
+			"TX SWR_ADC1", "ADC2_OUTPUT",
+			"TX SWR_ADC2", "ADC3_OUTPUT";
+
+		wcd-playback-dai-link {
+			link-name = "WCD Playback";
+
+			cpu {
+				sound-dai = <&q6apmbedai RX_CODEC_DMA_RX_0>;
+			};
+
+			codec {
+				sound-dai = <&wcd937x 0>, <&swr1 0>, <&rxmacro 0>;
+			};
+
+			platform {
+				sound-dai = <&q6apm>;
+			};
+		};
+
+		wcd-capture-dai-link {
+			link-name = "WCD Capture";
+
+			cpu {
+				sound-dai = <&q6apmbedai TX_CODEC_DMA_TX_3>;
+			};
+
+			codec {
+				sound-dai = <&wcd937x 1>, <&swr2 0>, <&txmacro 0>;
+			};
+
+			platform {
+				sound-dai = <&q6apm>;
+			};
+		};
 	};
 
 	reboot-mode {
@@ -503,6 +585,24 @@
 			regulator-allow-set-load;
 		};
 
+		audio_vdd_buck: ldo20 {
+			regulator-name = "audio_vdd_buck";
+			regulator-min-microvolt = <1700000>;
+			regulator-max-microvolt = <1900000>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
+		};
+
+		audio_vdd_rxtx: ldo21 {
+			regulator-name = "audio_vdd_rxtx";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1950000>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
+		};
+
 		usb_hs_1v8: ldo23 {
 			regulator-name = "usb_hs_1v8";
 			regulator-min-microvolt = <1800000>;
@@ -574,6 +674,14 @@
 						   RPMH_REGULATOR_MODE_HPM>;
 			regulator-allow-set-load;
 		};
+
+		mic_bias: bob {
+			regulator-name = "mic_bias";
+			regulator-min-microvolt = <3008000>;
+			regulator-max-microvolt = <3960000>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_AUTO>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
+		};
 	};
 };
 
@@ -595,6 +703,17 @@
 };
 
 &qupv3_1 {
+	status = "okay";
+};
+
+&qupv3_0 {
+	status = "okay";
+};
+
+&i2c_amp {
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&amp_i2c_pins>;
+	pinctrl-1 = <&amp_i2c_sleep_pins>;
 	status = "okay";
 };
 
@@ -623,6 +742,43 @@
 		function = "gpio";
 		drive-strength = <8>;
 		bias-pull-up;
+	};
+
+	amp_i2c_pins: amp-i2c-state {
+		sda-pins {
+			pins = "gpio24";
+			function = "qup0_se2_l0";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+		scl-pins {
+			pins = "gpio25";
+			function = "qup0_se2_l1";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+
+	amp_i2c_sleep_pins: amp-i2c-sleep-state {
+		sda-pins {
+			pins = "gpio24";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+		scl-pins {
+			pins = "gpio25";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	wcd_reset_pins: wcd-reset-state {
+		pins = "gpio102";
+		function = "gpio";
+		drive-strength = <16>;
+		bias-disable;
 	};
 };
 
@@ -664,6 +820,41 @@
 		pinctrl-0 = <&touch_irq_pins>;
 		touchscreen-size-x = <4320>;
 		touchscreen-size-y = <9600>;
+	};
+};
+
+&rxmacro {
+	status = "okay";
+};
+
+&vamacro {
+	vdd-micb-supply = <&mic_bias>;
+	status = "okay";
+};
+
+&txmacro {
+	status = "okay";
+};
+
+&swr1 {
+	status = "okay";
+
+	wcd_rx: codec@0,4 {
+		compatible = "sdw20217010a00";
+		reg = <0 4>;
+		qcom,rx-port-mapping = <1 2 3 4 5>;
+		qcom,rx-channel-mapping = /bits/ 8 <1 2 1 1 2 1 1 2>;
+	};
+};
+
+&swr2 {
+	status = "okay";
+
+	wcd_tx: codec@0,3 {
+		compatible = "sdw20217010a00";
+		reg = <0 3>;
+		qcom,tx-port-mapping = <1 1 2 3>;
+		qcom,tx-channel-mapping = /bits/ 8 <1 2 1 1 2 3 3 4 1 2 3 4>;
 	};
 };
 
