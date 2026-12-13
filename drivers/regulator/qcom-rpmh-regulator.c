@@ -1668,6 +1668,8 @@ static const struct rpmh_vreg_init_data pm6450_vreg_data[] = {
 	RPMH_VREG("ldo14", LDO, 14, &pm6450_ldo_30ma, NULL),
 	RPMH_VREG("ldo16", LDO, 16, &pm6450_ldo_30ma, NULL),
 	RPMH_VREG("ldo19", LDO, 19, &pm6450_ldo_10ma, NULL),
+	RPMH_VREG("ldo20", LDO, 20, &pm6450_ldo_30ma, NULL),
+	RPMH_VREG("ldo21", LDO, 21, &pm6450_ldo_30ma, NULL),
 	RPMH_VREG("ldo22", LDO, 22, &pm6450_ldo_10ma, NULL),
 	RPMH_VREG("ldo23", LDO, 23, &pm6450_ldo_10ma, NULL),
 	/*
