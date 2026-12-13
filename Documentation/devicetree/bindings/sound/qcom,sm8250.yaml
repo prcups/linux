@@ -17,6 +17,9 @@ properties:
   compatible:
     oneOf:
       - items:
+          - const: motorola,portov-sndcard
+          - const: qcom,qcm6490-idp-sndcard
+      - items:
           - enum:
               - lenovo,yoga-c630-sndcard
               - qcom,db845c-sndcard
@@ -31,6 +34,7 @@ properties:
               - qcom,sm8550-sndcard
               - qcom,sm8650-sndcard
               - qcom,sm8750-sndcard
+          - motorola,portov-sndcard
           - const: qcom,sm8450-sndcard
       - enum:
           - ayaneo,pocket-s2-sndcard
